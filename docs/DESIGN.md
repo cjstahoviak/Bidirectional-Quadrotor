@@ -105,9 +105,26 @@ ct_rev = ct_fwd              cq_rev = cq_fwd
 peak reverse thrust = α · T_max      ← requires only √α of the ω travel
 ```
 
-Since `T ∝ ω²`, both yield peak reverse thrust `α·T_max`. Mechanism B reaches it
-faster. Mechanism A is the primary model (it matches the usual hardware story);
-B is the robustness check.
+Since `T ∝ ω²`, both yield peak reverse thrust `α·T_max`. Mechanism A is the
+primary model (it matches the usual hardware story); B is the robustness check.
+
+**Which one reverses faster was measured, not assumed** — and it is not the
+obvious answer. An earlier draft of this document asserted that B, needing less
+rate travel, would reverse faster. It does not. Because B also commands a
+*closer* target (`−√α·ω_max` rather than `−ω_max`), its first-order lag
+approaches more slowly, and A wins on both transient metrics:
+
+| α = 0.3 | time to 0 N | time to −0.15·T_max |
+|---|---|---|
+| A (blade) | 12.1 ms | 48.9 ms |
+| B (rate) | 19.4 ms | 56.2 ms |
+
+What A pays for that speed is **rotor power**. Producing reverse thrust `T_r`
+needs `|ω| = √(T_r/(α·ct))` under A but only `√(T_r/ct)` under B, so at equal
+reverse thrust A costs `α^(−3/2)` times as much `|ω|³` — a factor of 6 at
+α = 0.3. The mechanisms trade transient speed against energetic cost, which is
+what makes running both a genuine robustness check rather than a duplicated
+experiment. See `scripts/phase1_actuator_report.py`.
 
 **Degenerate case:** at `α = 0`, Mechanism A would allow negative ω producing
 drag torque but zero thrust, which is unphysical. **`α = 0` always means

@@ -1,0 +1,26 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "bdquad"
+version = "0.1.0"
+description = "Reverse-thrust authority in quadrotor RL: a study across alpha, tasks, and algorithms"
+requires-python = ">=3.11"
+dependencies = [
+    "jax>=0.4.30",
+    "flax>=0.8",
+    "optax>=0.2",
+    "chex>=0.1.86",
+    "numpy>=1.26",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8", "matplotlib>=3.8"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+filterwarnings = ["ignore::DeprecationWarning"]
