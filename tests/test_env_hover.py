@@ -197,7 +197,7 @@ def test_nonfinite_state_terminates_cleanly():
 # ------------------------------------------------------------------ reward
 
 def test_hover_equilibrium_reward_matches_closed_form():
-    """r = alive - w_a*sum(a^2) - w_P*a_h^3 exactly, all error terms zero."""
+    """All kernels at their peak, minus the hover actuation costs, exactly."""
     params = equilibrium_params()
     w_h = hover_omega(params.body, params.act)
     a_h = hover_action(w_h, params.act)
@@ -205,18 +205,22 @@ def test_hover_equilibrium_reward_matches_closed_form():
 
     ah = float(a_h[0])
     w = params.reward
-    expect = w.alive - w.action * 4 * ah**2 - w.power * ah**3
+    expect = (w.pos + w.vel + w.upright
+              - w.action * 4 * ah**2 - w.power * ah**3)
     assert np.allclose(np.asarray(r), expect, atol=1e-8)
+    # hover must be worth strictly more than any distant state (no suicide
+    # incentive): the tracking kernels decay away from the goal
+    assert expect > 0.9 * w.max_step_reward
 
 
-def test_reward_is_bounded_above_by_the_alive_bonus():
+def test_reward_is_bounded_above_by_the_kernel_peak():
     params = default_env_params()
     r, *_ = rollout(
         params, lambda o, i: jax.random.uniform(
             jax.random.fold_in(jax.random.PRNGKey(3), i), (4,), minval=-1, maxval=1
         ), 500,
     )
-    assert float(r.max()) <= params.reward.alive + 1e-9
+    assert float(r.max()) <= params.reward.max_step_reward + 1e-9
     assert jnp.isfinite(r).all()
 
 
@@ -273,7 +277,7 @@ def test_batched_random_rollout_is_clean(alpha, mech):
 
     assert bool(ok.all()), "non-finite obs or reward in batch"
     assert jnp.isfinite(r).all()
-    assert float(r.max()) <= params.reward.alive + 1e-9
+    assert float(r.max()) <= params.reward.max_step_reward + 1e-9
     # per-env clocks: every done is followed by t == 0 for that env
     assert int(t_after[done].max(initial=0)) == 0
     # and clocks advance independently where not done

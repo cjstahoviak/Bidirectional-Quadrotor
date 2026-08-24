@@ -8,7 +8,7 @@ Every decision below is written so a reviewer's likely objection is visible
 next to the answer. Where a claim was measured rather than reasoned, the
 measurement is cited.
 
-**Status:** Phases 0-2 are implemented and tested. Phases 3-6 are designed
+**Status:** Phases 0-3 are implemented and tested. Phases 3-6 are designed
 but not yet built; decisions concerning them are recorded here so they are not
 re-litigated later.
 
@@ -164,9 +164,11 @@ at different rates. Deriving torque from thrust would silently force
 
 ### D9. The reward is controller-free
 
-**Decision.** The RL reward is a quadratic on position/velocity error, body
-rates, uprightness, action magnitude, action rate and rotor power. It does not
-reference the geometric controller.
+**Decision.** The RL reward is built from tracking terms on position/velocity
+error and uprightness plus actuation costs. It does not reference the
+geometric controller. *(Amended by D24: the tracking terms are bounded
+positive kernels, not the quadratic penalties this decision originally
+specified; the controller-free property is unchanged.)*
 
 **Why.** The reference environment's reward routes through `des()` and scores
 attitude against the geometric controller's desired attitude `qd`. Two problems
@@ -353,6 +355,98 @@ per step; the reset draw is derived from it.
 
 ---
 
+### D23. PPO: truncation-aware GAE and hover-biased initialisation
+
+**Decision.** The in-tree PPO follows the purejaxrl pattern (whole run in one
+jitted program, seeds vmapped) with two deliberate departures:
+
+1. **Truncation-aware GAE.** The TD target is
+   `δ_t = r_t + γ·V(final_obs_t)·(1 − terminated_t) − V(obs_t)`, using the true
+   successor observation the environment exposes (D22). A truncated episode
+   bootstraps its terminal state's value; a terminated one does not; the
+   advantage recursion resets at every episode end either way. Stock purejaxrl
+   treats every `done` alike and therefore bootstraps the *next episode's
+   first* observation at time limits — with a 1000-step horizon and an
+   alive-bonus reward this is a systematic value bias at exactly the states
+   where episodes are longest. Cost: one extra batched critic pass per rollout.
+
+2. **Hover-biased actor init.** The actor's output layer is near-zero-weight
+   (orthogonal, gain 0.01) with bias equal to the hover action. Because the
+   action encoding makes the hover action identical at every α (D7), every
+   configuration starts training from the same physical condition. The
+   untrained policy is *not* a controller — hover thrust is an unstable
+   equilibrium, and from randomised inits the untrained policy crashes within
+   ~1.4 s (`test_evaluate_reports_the_untrained_policy_honestly` pins this
+   honestly) — but it is the *same* non-controller everywhere on the α axis.
+
+**Why hand-rolled.** The algorithm is in-tree and dependency-light (flax +
+optax only, diagonal Gaussian written out) so the exact update rule used for
+the paper's results is auditable and citable — no behavior inherited from a
+fast-moving library.
+
+Hyperparameter defaults are provisional; the two properties above are not.
+
+---
+
+### D24. Tracking reward terms are bounded positive kernels, not quadratic penalties
+
+**Decision.** Position, velocity and uprightness enter the reward as bounded
+positive kernels (two-scale Gaussian on position error, Gaussian on velocity
+error, `(1 + cos tilt)/2`), peaking at the goal state. Actuation and body-rate
+costs remain small subtractive penalties; crash keeps a fixed penalty.
+
+**Why, measured.** The first formulation — quadratic penalties plus a 1.0
+alive bonus (as drafted in DESIGN.md §5) — had a failure mode that the first
+full training run demonstrated rather than merely risked: at typical initial
+states (~1.7 m from target) the expected per-step reward was ≈ −1.5, so the
+discounted value of surviving (≈ −100) was *worse* than the value of crashing
+immediately (≈ −50). Early termination was the return-maximising policy. PPO
+found it: after 10M steps the trained policy crashed in 43 steps — sooner than
+the untrained policy's 139 — and all four vmapped seeds converged to the same
+≈ −72 return. The optimizer worked; the objective was wrong.
+
+Bounded positive kernels remove the incentive by construction: reward is
+positive essentially everywhere survivable, so living strictly dominates
+dying, while the maximum still sits at the goal. Two properties preserved
+deliberately:
+
+- the fine position kernel is locally quadratic at the target, so the
+  LQR-like interpretation survives where it matters (D9's spirit);
+- a coarse second kernel (σ = 4 m) keeps the positional gradient alive across
+  the whole init ball — a single fine kernel is flat beyond ~2.5 m.
+
+The actuation-cost terms (action, action-rate, power) are unchanged — they
+remain the α-fairness controls of D10.
+
+**Rejected.** Raising the alive bonus above the worst in-bounds penalty sum
+(needs alive ≈ 30 → value scale ≈ 3000, and reward becomes mostly a
+constant); raising the crash penalty until suicide loses (leaves reward
+unbounded below and the incentive analysis state-dependent).
+
+---
+
+### D25. Exploration must outlive survival: entropy bonus and an LR floor
+
+**Decision.** `ent_coef = 1e-3` and the learning rate anneals to a 10% floor,
+never to zero.
+
+**Why, measured.** With `ent_coef = 0` and anneal-to-zero, the second full run
+plateaued at "park 1.3 m from the target and survive" — return flat from 6M
+steps onward despite +0.7/step still on the table at the goal. Parking is not
+the reward's optimum; it was an *optimization* equilibrium: once survival is
+solved, the noise-hurts-reward gradient shrinks sigma monotonically, and with
+exploration gone the policy cannot discover the transit to the target
+(approx_kl was also measured collapsing to ~0 as the lr anneal died). With the
+entropy bonus and floor, sigma anneals gradually (0.37 -> 0.10 over 30M steps)
+and the same run converges: eval return 94% of theoretical max, zero crashes
+in 256 episodes, 4.5 cm settled error.
+
+These two hyperparameters are therefore part of the validated recipe
+(`PPOConfig` defaults), not free knobs.
+
+
+---
+
 ## Part II — What the stack tests over
 
 ### The factor space
@@ -415,7 +509,7 @@ argument rather than a benchmark number. Full design in `DESIGN.md` §9.
 
 ## Part III — What the test suite actually pins
 
-118 tests, all passing. They are grouped by what would break if the property
+128 tests, all passing. They are grouped by what would break if the property
 failed, not by module.
 
 **Port correctness** (`test_quaternion.py`, `test_port_dynamics.py`) — the JAX
@@ -457,9 +551,19 @@ across α at the same physical state; and α = 0 never spins a rotor backwards
 through a full random rollout. The full-size gate (4096 envs × 1000 steps,
 float32 — the training dtype) lives in `scripts/phase2_env_gate.py`.
 
-**Measured behaviour** — the corrected transient direction (D5) and the
-`α^(−3/2)` power relation are both tests, so the design document and the code
-cannot drift apart again.
+**PPO machinery** (`test_ppo.py`) — GAE matches an independently written
+per-episode reference on random data; truncation and termination on otherwise
+identical trajectories differ by exactly `γ·V(final_obs)` (and `γλ` of it one
+step back); advantages never flow across episode boundaries; the untrained
+actor outputs the hover action for any observation; training runs jitted,
+deterministically, with finite metrics; two vmapped seeds produce different
+learning curves with the right shapes; a ~100k-step run measurably improves
+survival; and `evaluate` reports the untrained policy's crash honestly.
+
+**Measured behaviour** — the corrected transient direction (D5), the
+`α^(−3/2)` power relation, and the two reward/optimization failure modes
+recorded in D24/D25 are all pinned by tests or reproducible scripts, so the
+design document and the code cannot drift apart again.
 
 ---
 

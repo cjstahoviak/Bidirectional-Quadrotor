@@ -20,23 +20,40 @@ from ..dynamics.params import ActuatorParams, BodyParams, alpha_config
 
 @struct.dataclass
 class RewardWeights:
-    """Weights for the controller-free reward (DESIGN.md section 5).
+    """Weights for the controller-free reward (DESIGN.md section 5, D9/D24).
 
-    Values are provisional pending the Phase 3 vertical slice; their *presence*
-    is not. In particular the action and power terms are fairness controls for
-    the alpha comparison (DECISIONS.md D10) and must not be zeroed to "help
-    training" without recording a decision.
+    The tracking terms are **bounded positive kernels**, not quadratic
+    penalties. The first quadratic-penalty-plus-alive-bonus formulation had a
+    measured failure mode: expected per-step reward was negative over most of
+    the initial-state distribution, which made early termination the
+    return-maximising policy -- the trained agent crashed *sooner* than the
+    untrained one. Positive kernels remove the incentive by construction:
+    surviving anywhere earns more than dying, and reward still peaks at the
+    target (the fine position kernel is locally quadratic there, so the
+    LQR-like interpretation survives where it matters).
+
+    The action and power costs are fairness controls for the alpha comparison
+    (DECISIONS.md D10) and must not be zeroed to "help training" without
+    recording a decision. Kernel widths are part of the task definition and
+    are identical across alpha.
     """
 
-    alive: float = 1.0
-    pos: float = 0.5
-    vel: float = 0.05
-    rate: float = 0.005
-    tilt: float = 0.5
+    pos: float = 1.0
+    pos_sigma: float = 0.8  # m; fine kernel, locally quadratic at the target
+    pos_sigma_coarse: float = 4.0  # m; keeps gradient alive across the init ball
+    vel: float = 0.25
+    vel_sigma: float = 2.0  # m/s
+    upright: float = 0.25
+    rate: float = 5e-4
     action: float = 0.01
-    action_rate: float = 0.05
-    power: float = 0.1
+    action_rate: float = 0.02
+    power: float = 0.05
     crash: float = 10.0
+
+    @property
+    def max_step_reward(self) -> float:
+        """Upper bound on the per-step reward (all kernels at their peak)."""
+        return self.pos + self.vel + self.upright
 
 
 @struct.dataclass

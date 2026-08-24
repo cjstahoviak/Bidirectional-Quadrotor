@@ -251,16 +251,24 @@ bidirectional expert**. Scoring a low-α quad against a bidirectional expert's
 intent would pre-load the headline result.
 
 ```
-r =  w_alive
-   − w_p  ‖p − p_target‖²
-   − w_v  ‖v − v_target‖²
+r =  w_p  · [0.75·exp(−‖e_p‖²/σ_p²) + 0.25·exp(−‖e_p‖²/σ_pc²)]   # position, two scales
+   + w_v  · exp(−‖e_v‖²/σ_v²)                                     # velocity
+   + w_up · ½(1 + ẑ_b·ẑ)                                          # uprightness
    − w_ω  ‖ω_b‖²
-   − w_tilt (1 − ẑ_b · ẑ)          # uprightness, controller-free
    − w_a  ‖a‖²                      # smoothness
    − w_Δa ‖a − a_prev‖²             # actuation rate
    − w_P  Σ|ω_i|³ / (4 ω_max³)      # power proxy
    − w_crash · 1[terminated]
 ```
+
+The tracking terms are **bounded positive kernels**, not quadratic penalties.
+An earlier draft here used `w_alive − quadratic penalties`; the first full
+training run demonstrated its failure mode — expected per-step reward was
+negative over most of the init distribution, making early termination the
+return-maximising policy, and PPO found it (the trained policy crashed sooner
+than the untrained one). See `DECISIONS.md` D24. The fine position kernel is
+locally quadratic at the target, so the LQR-like interpretation survives where
+it matters; the coarse kernel keeps the gradient alive across the init ball.
 
 Two notes:
 
@@ -330,7 +338,7 @@ without any of the contact-simulation cost.
 | **0** | `quaternion.py`, `rigidbody.py`, `aero.py`, RK4, `params.py` | JAX trajectory matches the numpy env to ~1e-10 over 10k steps with the geometric controller in the loop |
 | **1** | `actuators.py`, α configs, both mechanisms | Step-response + reversal-time plots; verified peak reverse thrust `= α·T_max` under both mechanisms |
 | **2** | `envs/core.py` + hover, autoreset, per-env clock, trunc≠term | 4096 envs under a random policy: no NaN, bounded reward, correct reset semantics |
-| **3** | PPO vertical slice — hover, single α | Learns hover; then `vmap` over seeds and confirm throughput |
+| **3** | PPO vertical slice — hover, single α | ✅ Passed: 30M steps, eval return 94% of max, 0/256 crashes, 4.5 cm settled error; seeds vmapped |
 | **4** | `control/` — geometric controller + constrained allocator | Classical baseline flies at α = 0, 0.5, 1.0 |
 | **5** | track + intercept; SAC, TD3 | Full grid runs end-to-end |
 | **6** | `sweep.py` + `analysis/` | Headline figure: performance vs α with bootstrap CIs |

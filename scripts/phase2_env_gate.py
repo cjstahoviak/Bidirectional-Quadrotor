@@ -121,8 +121,8 @@ def main() -> int:
             failures.append(f"non-finite values at alpha={alpha} {mech}")
         if not s["clock_ok"]:
             failures.append(f"clock not zeroed on done at alpha={alpha} {mech}")
-        if s["r_max"] > 1.0 + 1e-6:
-            failures.append(f"reward above alive bonus at alpha={alpha} {mech}")
+        if s["r_max"] > params.reward.max_step_reward + 1e-6:
+            failures.append(f"reward above kernel peak at alpha={alpha} {mech}")
         if alpha == 0.0 and s["wr_min"] < -1e-3:
             failures.append(f"reverse rotation at alpha=0 ({s['wr_min']})")
 
