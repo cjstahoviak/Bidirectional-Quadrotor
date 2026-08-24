@@ -8,7 +8,7 @@ Every decision below is written so a reviewer's likely objection is visible
 next to the answer. Where a claim was measured rather than reasoned, the
 measurement is cited.
 
-**Status:** Phases 0 and 1 are implemented and tested. Phases 2-6 are designed
+**Status:** Phases 0-2 are implemented and tested. Phases 3-6 are designed
 but not yet built; decisions concerning them are recorded here so they are not
 re-litigated later.
 
@@ -295,6 +295,64 @@ uniform scalar.
 
 ---
 
+### D19. 100 Hz policy rate, no decimation; 1000-step (10 s) episodes
+
+**Decision.** The policy acts at the full integration rate. Horizon is 1000
+steps for every task.
+
+**Why.** With `τ_m = 30 ms`, a full reversal spans ~9 policy steps at 100 Hz
+but only ~4–5 at 50 Hz. Decimating would compress exactly the actuator
+transient the study is about, changing how visible reversal cost is to the
+policy. The rollout cost of the higher rate is accepted; it is what the JAX
+throughput budget was built for.
+
+---
+
+### D20. Observation normalisation is static, not running statistics
+
+**Decision.** Each observation block is divided by a fixed characteristic
+scale (position bound, velocity scale, rate bound, `ω_max`), all of them
+α-independent. No running mean/std anywhere.
+
+**Why.** Running statistics adapt to the visited state distribution, which
+differs across α — the normalisation itself would become a confound in the
+comparison. Fixed scales are identical across α by construction, and
+`test_observation_is_identical_across_alpha_at_the_same_state` pins it.
+
+---
+
+### D21. The initial-state distribution is bounded away from termination
+
+**Decision.** Initial tilt is bounded by `max_tilt` (rotation about a random
+axis by an angle drawn below it), yaw is fully randomised, position is
+norm-clipped to 0.8× the termination radius, and rotor rates start near hover
+clipped into the α envelope. `prev_action` initialises to the hover action.
+
+**Why.** Uniform-on-SO(3) attitude init — which the reference env's
+normalised-Gaussian quaternion gives — would start a large fraction of
+episodes beyond the tilt termination bound, i.e. born dead. Each bound exists
+so that no α configuration starts outside its own physics and no episode
+terminates at step zero; the hover-action `prev_action` avoids a spurious
+action-rate penalty on every first step. Yaw stays uniform because nothing in
+the dynamics or reward distinguishes it.
+
+---
+
+### D22. Autoreset exposes the pre-reset observation
+
+**Decision.** When an episode ends, `step` returns the freshly reset
+observation and state, plus `info["final_obs"]` (the terminal observation),
+`info["terminated"]`, `info["truncated"]` (mutually exclusive), and
+`info["discount"] = 1 − terminated`.
+
+**Why.** This is the mechanics that makes D13 usable: GAE bootstraps the value
+of `final_obs` on truncation and must not on termination. Without `final_obs`
+the learner would bootstrap the *next episode's first* observation — a silent
+value bias precisely at episode boundaries. Callers must pass a fresh PRNG key
+per step; the reset draw is derived from it.
+
+---
+
 ## Part II — What the stack tests over
 
 ### The factor space
@@ -357,7 +415,7 @@ argument rather than a benchmark number. Full design in `DESIGN.md` §9.
 
 ## Part III — What the test suite actually pins
 
-100 tests, all passing. They are grouped by what would break if the property
+118 tests, all passing. They are grouped by what would break if the property
 failed, not by module.
 
 **Port correctness** (`test_quaternion.py`, `test_port_dynamics.py`) — the JAX
@@ -385,6 +443,19 @@ first-order by observed convergence rate; they agree in the small-step limit;
 Euler's energy blow-up on torque-free rotation is measured directly; hover is a
 fixed point of the full 17-state model at α ∈ {0, 0.5, 1}; and the rotor lag is
 stable at the control rate.
+
+**Environment semantics** (`test_env_hover.py`) — stable hover truncates at
+exactly the horizon while an aggressive roll terminates early, with the flags
+mutually exclusive; the post-done state equals `reset(key)` for the key passed
+to `step`, and the per-env clock zeroes on every done in a 256-env random
+rollout; `final_obs` is the pre-reset observation; a NaN state terminates with
+exactly the crash penalty and a finite successor; resets respect the tilt
+bound and the per-α rotor envelope and never terminate on their first step;
+the hover-equilibrium reward matches its closed form; observations are
+translation-invariant (vehicle and target shifted together) and identical
+across α at the same physical state; and α = 0 never spins a rotor backwards
+through a full random rollout. The full-size gate (4096 envs × 1000 steps,
+float32 — the training dtype) lives in `scripts/phase2_env_gate.py`.
 
 **Measured behaviour** — the corrected transient direction (D5) and the
 `α^(−3/2)` power relation are both tests, so the design document and the code

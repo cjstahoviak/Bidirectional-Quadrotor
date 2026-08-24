@@ -427,10 +427,14 @@ faithfully first (to pass the Phase 0 gate), then consider refactoring.
 
 - Target hardware and measured `ct_rev` / `cq_rev` / `τ_m`, if available —
   otherwise these are swept rather than calibrated.
-- Control rate: policy at the full 100 Hz, or decimated (e.g. 50 Hz) with the
-  integrator at 100 Hz? Decimation is common and cheapens rollouts.
-- Episode horizon per task.
 - Thrust-to-weight ratio setting `ω_max` (default assumes TWR ≈ 4 →
   `ω_max ≈ 2549 rad/s`).
+
+**Resolved** (were open items here):
+
+- Control rate: **policy at the full 100 Hz, no decimation.** With
+  `τ_m = 30 ms` a reversal spans ~9 policy steps at 100 Hz but only ~4–5 at
+  50 Hz; decimation would compress exactly the transient the study measures.
+- Episode horizon: **1000 steps = 10 s** at 100 Hz, all tasks.
 - Whether curriculum on initial-state scale is needed, or randomised init from
   the start is sufficient.
