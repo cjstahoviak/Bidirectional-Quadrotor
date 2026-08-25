@@ -30,7 +30,7 @@ from ..dynamics.aero import drag_force_inertial
 from ..dynamics.params import ActuatorParams, BodyParams
 from ..dynamics.rigidbody import P, Q, V, WB, mixing_matrix
 
-__all__ = ["ControllerGains", "Reference", "desired_attitude", "state_error", "control"]
+__all__ = ["ControllerGains", "Reference", "desired_attitude", "state_error", "wrench", "control"]
 
 _ZB = jnp.array([0.0, 0.0, 1.0])
 _EPS = float(jnp.finfo(jnp.float64).eps)
@@ -138,16 +138,18 @@ def state_error(
     return eq, wbd - wb, Td
 
 
-def control(
+def wrench(
     x: Array,
     body: BodyParams,
-    act: ActuatorParams,
     gains: ControllerGains | None = None,
     ref: Reference | None = None,
 ) -> Array:
-    """Per-rotor thrust commands [N]. ``(..., 13) -> (..., 4)``.
+    """Desired wrench ``[T_d, tau_x, tau_y, tau_z]``. ``(..., 13) -> (..., 4)``.
 
-    Commands are **unbounded and signed** -- see the module docstring.
+    The controller's output before any allocation -- what it *wants*, with no
+    actuator envelope applied. ``control`` realises it through ``inv(G1)``
+    (alpha = 1 only); ``baseline.classical_action`` realises it through the
+    constrained allocator at any alpha.
     """
     gains = ControllerGains() if gains is None else gains
     ref = Reference() if ref is None else ref
@@ -160,7 +162,20 @@ def control(
 
     Jw = wb * body.inertia_diag
     tau = ar * body.inertia_diag + jnp.cross(wb, Jw, axis=-1)
+    return jnp.concatenate([Td[..., None], tau], axis=-1)
 
-    wrench = jnp.concatenate([Td[..., None], tau], axis=-1)
+
+def control(
+    x: Array,
+    body: BodyParams,
+    act: ActuatorParams,
+    gains: ControllerGains | None = None,
+    ref: Reference | None = None,
+) -> Array:
+    """Per-rotor thrust commands [N]. ``(..., 13) -> (..., 4)``.
+
+    Commands are **unbounded and signed** -- see the module docstring.
+    """
+    w = wrench(x, body, gains, ref)
     G1inv = jnp.linalg.inv(mixing_matrix(body, act))
-    return jnp.einsum("ij,...j->...i", G1inv, wrench)
+    return jnp.einsum("ij,...j->...i", G1inv, w)

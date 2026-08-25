@@ -8,7 +8,7 @@ Every decision below is written so a reviewer's likely objection is visible
 next to the answer. Where a claim was measured rather than reasoned, the
 measurement is cited.
 
-**Status:** Phases 0-3 are implemented and tested. Phases 3-6 are designed
+**Status:** Phases 0-4 are implemented and tested. Phases 3-6 are designed
 but not yet built; decisions concerning them are recorded here so they are not
 re-litigated later.
 
@@ -447,6 +447,57 @@ These two hyperparameters are therefore part of the validated recipe
 
 ---
 
+### D26. Allocation is a prioritised cascade with axis preservation
+
+**Decision.** The constrained allocator realises a desired wrench inside the
+per-rotor box `[−α·T_max, +T_max]` by a lexicographic cascade — roll/pitch
+torque, then yaw torque, then collective — with each maximal scaling found by
+bisection on a convex infeasibility gap (exact, jittable, 40 fixed
+iterations). Collective is re-chosen freely at every level, so the allocator
+*raises* thrust above the request when that buys torque headroom — the correct
+behaviour for a low-α vehicle, where differential authority lives around a
+higher operating point.
+
+**Axis preservation.** Under saturation the whole `(τx, τy)` vector is scaled
+by one factor, so the achieved torque stays parallel to the commanded one: the
+vehicle rotates about the intended axis, just more slowly. A weighted
+least-squares allocator instead redistributes error between the two axes to
+minimise the residual norm, tilting the rotation axis. The comparison against
+the exact QP reference (SciPy box-constrained least squares, test-side only)
+is therefore asserted per regime: bit-level agreement where attitude is
+feasible and the objectives coincide; axis preservation plus maximality of the
+scaling where it is not. The thrust box itself is mechanism-independent — a
+consequence of the matched-envelope construction (D5) — so the allocator never
+needs to know which α mechanism is active.
+
+---
+
+### D27. Baseline gains are retuned for the actuator lag, shared across α
+
+**Decision.** The classical baseline flies with `kr=100, kw=15→12`
+(`BASELINE_GAINS`), selected by grid search for best worst-case across
+α ∈ {0, 0.5, 1}. The published gains (`kr=200, kw=15`) remain the
+`ControllerGains` defaults, used verbatim by the port-validation gate.
+
+**Why, measured.** Through the 30 ms rotor lag the published gains sit near a
+stability boundary. At α = 0 — where the attitude loop also rides the
+thrust-box floor — they limit-cycle into a flip on ~11% of the init
+distribution: tilt termination at 115–120° within 0.8 s, at moderate body
+rates, from inits as mild as 17° of tilt. Crucially, *less-tilted inits
+crashed no less often*, ruling out physical unrecoverability; and rotor states
+at failure (one rotor pinned at zero, the others near max) show the loop
+oscillating against the box. Retuned gains settle identically (~0 hover
+error) and cut α = 0 crashes to ~2%.
+
+One gain set is used at every α: per-α retuning would confound the very axis
+the study measures. The residual failure set (2% at α = 0 falling to 0.4% at
+α = 1, from 3σ body-rate and far-position inits) is reported as data — it is
+already the first classical-row evidence that reverse authority buys recovery
+robustness, with its knee near α ≈ 0.15 on hover.
+
+
+---
+
 ## Part II — What the stack tests over
 
 ### The factor space
@@ -509,7 +560,7 @@ argument rather than a benchmark number. Full design in `DESIGN.md` §9.
 
 ## Part III — What the test suite actually pins
 
-128 tests, all passing. They are grouped by what would break if the property
+160 tests, all passing. They are grouped by what would break if the property
 failed, not by module.
 
 **Port correctness** (`test_quaternion.py`, `test_port_dynamics.py`) — the JAX
@@ -559,6 +610,17 @@ actor outputs the hover action for any observation; training runs jitted,
 deterministically, with finite metrics; two vmapped seeds produce different
 learning curves with the right shapes; a ~100k-step run measurably improves
 survival; and `evaluate` reports the untrained policy's crash honestly.
+
+**Allocation and the classical baseline** (`test_allocation.py`) — the signed
+thrust inverse round-trips on the whole box under both mechanisms and maps
+unachievable reverse requests to a stopped rotor, never NaN; allocation is
+exact whenever the unconstrained solution fits, always lands in the box under
+absurd demands, matches the exact QP reference level-by-level in the
+feasible-attitude regime, preserves the commanded torque axis with a maximal
+scaling under saturation, and raises collective to buy torque headroom; it
+vmaps over α; the baseline pipeline emits normalised finite actions, holds the
+equilibrium hover at α ∈ {0, 0.5, 1}, and reproduces the unconstrained
+reference controller bit-for-bit on mild states at α = 1.
 
 **Measured behaviour** — the corrected transient direction (D5), the
 `α^(−3/2)` power relation, and the two reward/optimization failure modes

@@ -339,7 +339,7 @@ without any of the contact-simulation cost.
 | **1** | `actuators.py`, α configs, both mechanisms | Step-response + reversal-time plots; verified peak reverse thrust `= α·T_max` under both mechanisms |
 | **2** | `envs/core.py` + hover, autoreset, per-env clock, trunc≠term | 4096 envs under a random policy: no NaN, bounded reward, correct reset semantics |
 | **3** | PPO vertical slice — hover, single α | ✅ Passed: 30M steps, eval return 94% of max, 0/256 crashes, 4.5 cm settled error; seeds vmapped |
-| **4** | `control/` — geometric controller + constrained allocator | Classical baseline flies at α = 0, 0.5, 1.0 |
+| **4** | `control/` — geometric controller + constrained allocator | ✅ Passed: ≤2% crashes at α=0, ≤0.6% at α≥0.5, ~0 settled error, one gain set across α |
 | **5** | track + intercept; SAC, TD3 | Full grid runs end-to-end |
 | **6** | `sweep.py` + `analysis/` | Headline figure: performance vs α with bootstrap CIs |
 

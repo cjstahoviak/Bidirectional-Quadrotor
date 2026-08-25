@@ -185,3 +185,36 @@ def hover_action(hover_omega_value: Array, act: ActuatorParams) -> Array:
     the same physical condition.
     """
     return jnp.broadcast_to(hover_omega_value / act.omega_max, (4,))
+
+
+def thrust_limits(act: ActuatorParams) -> tuple[Array, Array]:
+    """Per-rotor achievable thrust box ``(T_lo, T_hi)``, shapes ``(4,)``.
+
+    By the matched-envelope construction (and pinned by
+    ``test_peak_reverse_thrust_is_alpha_times_t_max``) this is
+    ``[-alpha * T_max, +T_max]`` under **both** mechanisms, so consumers such
+    as the control allocator never need to know which mechanism is active.
+    """
+    lo_w, hi_w = omega_limits(act)
+    return thrust_from_omega(lo_w, act), thrust_from_omega(hi_w, act)
+
+
+def omega_from_thrust(thrust: Array, act: ActuatorParams) -> Array:
+    """Signed inverse of :func:`thrust_from_omega`. ``(..., 4) -> (..., 4)``.
+
+    Maps an achievable per-rotor thrust to the steady-state rate producing it.
+    Reverse thrust uses the mechanism's reverse coefficient; at ``alpha = 0``
+    no reverse thrust is achievable and negative inputs map to a stopped
+    rotor. Inputs are clipped into the achievable box first, so callers may
+    pass the raw output of an allocator without pre-clipping.
+    """
+    lo_T, hi_T = thrust_limits(act)
+    t = jnp.clip(thrust, lo_T, hi_T)
+    ct_rev, _ = _coeffs(act)
+    fwd = jnp.sqrt(jnp.maximum(t, 0.0) / act.ct_fwd)
+    # Where reverse is impossible (ct_rev == 0 at alpha = 0 under "blade",
+    # or lo_T == 0), t has been clipped to >= 0 and the reverse branch is
+    # unselected; the guarded denominator only prevents NaN in that branch.
+    safe_ct = jnp.where(ct_rev > 0.0, ct_rev, 1.0)
+    rev = -jnp.sqrt(jnp.maximum(-t, 0.0) / safe_ct)
+    return jnp.where(t >= 0.0, fwd, rev)
