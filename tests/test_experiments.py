@@ -239,3 +239,31 @@ def test_reduced_shrinks_without_changing_structure():
     assert r.n_seeds == 3 and r.scale == 0.2
     assert r.cells == E1A.cells
     assert set(r.alphas) <= set(E1A.alphas)
+
+
+def test_perturbed_evaluation_is_reproducible_across_processes():
+    """Eval keys must not depend on hash(name): Python randomises string
+    hashes per process, which would change the evaluation episodes between
+    runs of the identical policy."""
+    import inspect
+
+    from bdquad.experiments import robustness
+
+    fn = robustness.evaluate_perturbed
+    body = inspect.getsource(fn).replace(fn.__doc__ or "", "")
+    assert "hash(" not in body
+
+    env = make_env("hover")
+    p = make_env_params("hover", 1.0).replace(horizon=40)
+    from bdquad.algos.ppo import ActorCritic
+
+    net = ActorCritic(action_dim=4, hidden=(32,),
+                      action_bias=(0.5, 0.5, 0.5, 0.5))
+    params = net.init(jax.random.PRNGKey(0), jnp.zeros((1, env.obs_dim)))
+    act = lambda pr, o: net.apply(pr, o)[0]
+    a = evaluate_perturbed(env, p, act, params, jax.random.PRNGKey(1),
+                           num_envs=8)
+    b = evaluate_perturbed(env, p, act, params, jax.random.PRNGKey(1),
+                           num_envs=8)
+    for k in a:
+        assert a[k]["return_mean"] == b[k]["return_mean"]

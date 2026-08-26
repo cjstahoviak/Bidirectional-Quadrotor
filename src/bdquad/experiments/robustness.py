@@ -60,9 +60,15 @@ def _masked_act(act_fn, rotor: int):
 def evaluate_perturbed(
     env, env_params, act_fn, policy_params, key, num_envs: int = 128
 ) -> dict[str, dict]:
-    """All perturbations for one trained policy. Returns {name: metrics}."""
+    """All perturbations for one trained policy. Returns {name: metrics}.
+
+    Eval keys are derived from each perturbation's fixed position in
+    ``PERTURBATIONS``, never from ``hash(name)`` -- Python randomises string
+    hashes per process (PYTHONHASHSEED), which would silently change the
+    evaluation episodes between runs of the same policy.
+    """
     out = {}
-    for name, fn in PERTURBATIONS.items():
+    for i, (name, fn) in enumerate(PERTURBATIONS.items()):
         if name == "rotor_out":
             rows = []
             for rotor in range(4):
@@ -80,7 +86,7 @@ def evaluate_perturbed(
         else:
             out[name] = evaluate(
                 env, fn(env_params), None, policy_params,
-                jax.random.fold_in(key, hash(name) % 1000),
+                jax.random.fold_in(key, i),
                 num_envs=num_envs, act_fn=act_fn,
             )
     return out

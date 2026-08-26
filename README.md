@@ -29,8 +29,16 @@ and seeds in an end-to-end JAX simulator.
 
 ## Running the experiments (GPU)
 
+**Windows users: run this under WSL2, not native Windows.** JAX publishes no
+CUDA wheels for `win_amd64` -- native Windows JAX is CPU-only. In PowerShell,
+`wsl --install -d Ubuntu` once, keep the NVIDIA driver on the Windows host
+(no driver inside WSL), then work inside the Ubuntu shell. VS Code's *WSL*
+extension edits WSL files from the Windows UI. Clone into the WSL home
+directory rather than `/mnt/c/...`, which is much slower for I/O.
+
 ```sh
 pip install -e ".[dev]" && pip install -U "jax[cuda12]"
+python -c "import jax; print(jax.devices())"   # expect [CudaDevice(id=0)]
 python scripts/run_full_sweeps.py --sweeps e1a e1b e2 e3 --out results
 python scripts/run_full_sweeps.py --analyze --e4 --out results
 ```

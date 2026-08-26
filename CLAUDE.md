@@ -15,6 +15,17 @@ into one program; seeds and α levels train under `vmap`.
   D27) and one wrong prediction corrected by measurement (D5). When changing
   behavior, check whether a decision covers it; record new decisions there.
 
+## Platform
+
+Development happens on **Windows via WSL2** (Ubuntu). JAX ships no CUDA
+wheels for native Windows -- `jax[cuda12]` is Linux-only, and native Windows
+JAX is CPU-only, which is ~100x too slow for the sweeps. Inside WSL2
+everything below is plain Linux. Install the NVIDIA driver on the *Windows
+host* only; never install a driver inside WSL. Verify with
+`python -c "import jax; print(jax.devices())"` -> should list a
+`CudaDevice`. Keep the repo on the WSL filesystem (`~/...`), not `/mnt/c`,
+where I/O is far slower.
+
 ## Commands
 
 ```sh
