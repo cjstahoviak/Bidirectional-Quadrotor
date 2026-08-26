@@ -341,7 +341,7 @@ without any of the contact-simulation cost.
 | **3** | PPO vertical slice — hover, single α | ✅ Passed: 30M steps, eval return 94% of max, 0/256 crashes, 4.5 cm settled error; seeds vmapped |
 | **4** | `control/` — geometric controller + constrained allocator | ✅ Passed: ≤2% crashes at α=0, ≤0.6% at α≥0.5, ~0 settled error, one gain set across α |
 | **5** | track + intercept; SAC, TD3 | ✅ Passed: track 0 crashes/11.6 cm; intercept 96.9% capture at 75M; SAC/TD3 hover in 2M steps |
-| **6** | `sweep.py` + `analysis/` | Headline figure: performance vs α with bootstrap CIs |
+| **6** | `sweep.py` + `analysis/` | ✅ Passed on a reduced grid: pipeline end-to-end; α=0 learns every task (hover at α=0 slightly *ahead* of α=1 at equal reduced budget). Full grids run on the GPU machine. |
 
 Phase 0's gate is a **dynamics port check against your own numpy** — distinct
 from the SB3 algorithm oracle you (rightly) declined. A quaternion sign error

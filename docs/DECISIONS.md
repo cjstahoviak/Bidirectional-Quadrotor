@@ -8,7 +8,7 @@ Every decision below is written so a reviewer's likely objection is visible
 next to the answer. Where a claim was measured rather than reasoned, the
 measurement is cited.
 
-**Status:** Phases 0-5 are implemented and tested. Phases 3-6 are designed
+**Status:** All six phases are implemented and tested. The full experiment grids run on the GPU machine via `scripts/run_full_sweeps.py`. Phases 3-6 are designed
 but not yet built; decisions concerning them are recorded here so they are not
 re-litigated later.
 
@@ -561,6 +561,49 @@ seed; size it accordingly.
 
 ---
 
+### D31. The sweep compiles (α × seed) together; statistics are in-repo
+
+**Decision.** The sweep driver flattens a cell's (α, seed) grid and trains
+all pairs in one `vmap`ped, jitted program, chunked for memory — cashing in
+D18 (α is a traced pytree leaf). Two exceptions are grouped statically:
+`mechanism` selects code paths, and matched-authority cells (E2) bake a
+per-α hover bias into the network init, so E2 compiles once per α level and
+vmaps over seeds only. Seed j maps to the same PRNGKey at every α and cell
+(paired initial-condition streams); evaluation uses held-out fixed keys and
+the one shared `evaluate` path; trained policies persist via msgpack so
+eval-only studies (E4) never retrain.
+
+Aggregation is IQM with stratified bootstrap percentile CIs over seeds,
+implemented in-repo in ~60 lines of numpy (citing Agarwal et al. 2021)
+rather than importing `rliable` — the same auditability reasoning as the
+in-tree algorithms (D1): the exact statistic behind every figure lives next
+to the code that produced the data, and is itself tested against hand
+computations.
+
+Storage is deliberately boring: one npz per cell (curves + eval scalars,
+indexed [α, seed]), a json manifest with budgets and the git revision, and a
+json summary. No database, no experiment-tracker dependency; the files are
+the interface between the GPU machine and the analysis.
+
+---
+
+### D32. α = 0 reachability was verified before the grid was spent
+
+**Decision.** Because the reward kernels, init distribution, and PPO recipe
+were all tuned at α = 1, the phase 6 gate verifies — before any full grid —
+that a *unidirectional* vehicle can learn every task under the shared
+setup: hover through the reduced sweep (3 seeds), track and intercept
+through single-seed direction probes. The risk being excluded: a sweep that
+measures "can α = 0 survive the initialization" rather than "how well does
+it do the task", discovered only in the final figure.
+
+The check is a *learning* check (return rises, crash rate bounded), not a
+parity check — at reduced budget both α levels are mid-training and only
+directions are meaningful. Full-budget α comparisons are exactly what the
+grids are for.
+
+---
+
 ## Part II — What the stack tests over
 
 ### The factor space
@@ -623,7 +666,7 @@ argument rather than a benchmark number. Full design in `DESIGN.md` §9.
 
 ## Part III — What the test suite actually pins
 
-184 tests, all passing. They are grouped by what would break if the property
+199 tests, all passing. They are grouped by what would break if the property
 failed, not by module.
 
 **Port correctness** (`test_quaternion.py`, `test_port_dynamics.py`) — the JAX
@@ -704,6 +747,19 @@ time-limit end (bootstraps) and a crash (does not); the tanh-squash
 log-density matches the change-of-variables formula; SAC and TD3 actors
 initialise at the hover action; and both trainers run jitted, with finite
 metrics, deterministically, and vmapped over seeds with differing curves.
+
+**Experiment pipeline** (`test_experiments.py`) — IQM matches hand
+computation, ignores outliers where the mean does not, and degrades to the
+mean below four samples; bootstrap CIs bracket the point, tighten with sample
+size, and are deterministic given a seed; the registry covers the full factor
+space; matched authority holds the total envelope span constant and anchors
+at the α = 1 default; all three algorithms satisfy the uniform trainer
+contract; a real micro-sweep (including a matched-authority cell and a
+non-divisible chunk size) runs end to end through training, evaluation,
+storage, policy persistence and reload, summary, and figure; training seed
+keys are shared across α (the paired-seed protocol); perturbations change
+exactly what they claim; the rotor-out mask zeroes exactly one rotor; and
+the specs match the design document.
 
 **Measured behaviour** — the corrected transient direction (D5), the
 `α^(−3/2)` power relation, and the two reward/optimization failure modes

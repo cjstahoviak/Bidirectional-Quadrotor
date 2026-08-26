@@ -216,3 +216,6 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# sweep outputs (figures + summaries are committed; raw runs are not)
+results/

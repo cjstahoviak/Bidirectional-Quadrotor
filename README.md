@@ -25,13 +25,25 @@ and seeds in an end-to-end JAX simulator.
 | 3 | PPO vertical slice | done |
 | 4 | Constrained allocator, classical baseline | done |
 | 5 | Track and intercept tasks; SAC, TD3 | done |
-| 6 | Sweep driver and analysis | planned |
+| 6 | Sweep driver and analysis | done (validated on a reduced grid; full runs on GPU) |
+
+## Running the experiments (GPU)
+
+```sh
+pip install -e ".[dev]" && pip install -U "jax[cuda12]"
+python scripts/run_full_sweeps.py --sweeps e1a e1b e2 e3 --out results
+python scripts/run_full_sweeps.py --analyze --e4 --out results
+```
+
+Budgets and chunk-size guidance are in the script's docstring; raw runs land
+in `results/` (gitignored), figures in `docs/figures/`, and each sweep writes
+a manifest with the git revision it ran from.
 
 ## Setup
 
 ```sh
 python -m venv .venv && .venv/bin/pip install -e ".[dev]"
-.venv/bin/python -m pytest            # 184 tests
+.venv/bin/python -m pytest            # 199 tests
 .venv/bin/python scripts/phase1_actuator_report.py
 ```
 
@@ -45,6 +57,8 @@ src/bdquad/dynamics/   quaternion, rigidbody, actuators, aero, integrate, params
 src/bdquad/control/    geometric controller, constrained allocator, baseline
 src/bdquad/envs/       gymnax-style env core, obs, rewards, tasks/
 src/bdquad/algos/      in-tree PPO, SAC, TD3 (truncation-aware, hover-biased init)
+src/bdquad/experiments/ sweep driver, specs E1a/E1b/E2/E3, E4 robustness
+src/bdquad/analysis/   IQM + stratified bootstrap CIs, alpha-curve figures
 tests/reference/       vendored numpy env; the port oracle, deleted after Phase 1
 scripts/               verification reports
 ```
