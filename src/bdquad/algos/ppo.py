@@ -144,6 +144,7 @@ class Transition(NamedTuple):
     terminated: Array
     done: Array
     final_obs: Array
+    success: Array
     ep_return_at_done: Array  # completed-episode return where done, else 0
     ep_len_at_done: Array
 
@@ -250,6 +251,7 @@ def make_train(config: PPOConfig, env, env_params, action_bias):
                 terminated=info["terminated"].astype(jnp.float32),
                 done=done.astype(jnp.float32),
                 final_obs=info["final_obs"],
+                success=info["success"].astype(jnp.float32),
                 ep_return_at_done=jnp.where(done, ep_ret_now, 0.0),
                 ep_len_at_done=jnp.where(done, ep_len_now, 0.0),
             )
@@ -349,6 +351,7 @@ def make_train(config: PPOConfig, env, env_params, action_bias):
                 "ep_len": traj.ep_len_at_done.sum() / safe_n,
                 "n_episodes": n_eps,
                 "term_frac": traj.terminated.sum() / safe_n,
+                "success_frac": traj.success.sum() / safe_n,
                 "reward_mean": traj.reward.mean(),
                 **jax.tree.map(jnp.mean, aux),
             }
@@ -364,13 +367,17 @@ def make_train(config: PPOConfig, env, env_params, action_bias):
     return train, network
 
 
-def evaluate(env, env_params, network, params, rng, num_envs: int = 128):
+def evaluate(env, env_params, network, params, rng, num_envs: int = 128,
+             act_fn=None):
     """Deterministic evaluation: mean action, no exploration, episodes masked
     after their first done so autoreset cannot contaminate the statistics.
 
-    Returns a dict of scalars plus the per-step (pos_err, alive) series for
-    offline inspection.
+    ``act_fn(params, obs) -> action`` overrides the default (the ActorCritic
+    mean head), letting SAC/TD3 actors and other policies share this exact
+    measurement path.
     """
+    if act_fn is None:
+        act_fn = lambda p_, o_: network.apply(p_, o_)[0]
     horizon = int(env_params.horizon)
 
     @jax.jit
@@ -381,15 +388,19 @@ def evaluate(env, env_params, network, params, rng, num_envs: int = 128):
         )
 
         def step(carry, _):
-            rng, obs, state, ret, length, alive, crashed = carry
+            rng, obs, state, ret, length, alive, crashed, succeeded, cap_v = carry
             rng, k = jax.random.split(rng)
-            mean, _, _ = network.apply(params, obs)
+            action = act_fn(params, obs)
             obs, state, r, done, info = jax.vmap(env.step, (0, 0, 0, None))(
-                jax.random.split(k, num_envs), state, mean, env_params
+                jax.random.split(k, num_envs), state, action, env_params
             )
             ret = ret + r * alive
             length = length + alive
-            crashed = crashed | (info["terminated"] & (alive > 0.5))
+            first = alive > 0.5
+            succeeded = succeeded | (info["success"] & first)
+            cap_v = cap_v + jnp.where(info["success"] & first,
+                                      info["capture_speed"], 0.0)
+            crashed = crashed | (info["terminated"] & ~info["success"] & first)
             # position error of the true successor state, in metres
             pos_err = (
                 jnp.linalg.norm(info["final_obs"][:, :3], axis=-1)
@@ -397,7 +408,9 @@ def evaluate(env, env_params, network, params, rng, num_envs: int = 128):
             )
             out = (pos_err, alive)
             alive = alive * (1.0 - done)
-            return (rng, obs, state, ret, length, alive, crashed), out
+            return (
+                rng, obs, state, ret, length, alive, crashed, succeeded, cap_v
+            ), out
 
         init = (
             k_run,
@@ -407,13 +420,15 @@ def evaluate(env, env_params, network, params, rng, num_envs: int = 128):
             jnp.zeros(num_envs),
             jnp.ones(num_envs),
             jnp.zeros(num_envs, bool),
+            jnp.zeros(num_envs, bool),
+            jnp.zeros(num_envs),
         )
-        (_, _, _, ret, length, _, crashed), (pos_err, alive) = jax.lax.scan(
-            step, init, None, length=horizon
-        )
-        return ret, length, crashed, pos_err, alive
+        (_, _, _, ret, length, _, crashed, succeeded, cap_v), (
+            pos_err, alive
+        ) = jax.lax.scan(step, init, None, length=horizon)
+        return ret, length, crashed, succeeded, cap_v, pos_err, alive
 
-    ret, length, crashed, pos_err, alive = jax.tree.map(
+    ret, length, crashed, succeeded, cap_v, pos_err, alive = jax.tree.map(
         jnp.asarray, _run(rng)
     )
     ok = ~crashed
@@ -424,6 +439,7 @@ def evaluate(env, env_params, network, params, rng, num_envs: int = 128):
         (pos_err[tail] * alive[tail]).sum() / jnp.maximum(alive[tail].sum(), 1.0),
         jnp.nan,
     )
+    n_succ = jnp.maximum(succeeded.sum(), 1.0)
     return {
         "return_mean": float(ret.mean()),
         "return_iqm": float(
@@ -431,5 +447,7 @@ def evaluate(env, env_params, network, params, rng, num_envs: int = 128):
         ),
         "ep_len_mean": float(length.mean()),
         "crash_frac": float(crashed.mean()),
+        "success_frac": float(succeeded.mean()),
+        "capture_speed_mean": float(cap_v.sum() / n_succ),
         "settled_pos_err": float(settled),
     }

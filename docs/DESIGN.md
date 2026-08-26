@@ -340,7 +340,7 @@ without any of the contact-simulation cost.
 | **2** | `envs/core.py` + hover, autoreset, per-env clock, trunc≠term | 4096 envs under a random policy: no NaN, bounded reward, correct reset semantics |
 | **3** | PPO vertical slice — hover, single α | ✅ Passed: 30M steps, eval return 94% of max, 0/256 crashes, 4.5 cm settled error; seeds vmapped |
 | **4** | `control/` — geometric controller + constrained allocator | ✅ Passed: ≤2% crashes at α=0, ≤0.6% at α≥0.5, ~0 settled error, one gain set across α |
-| **5** | track + intercept; SAC, TD3 | Full grid runs end-to-end |
+| **5** | track + intercept; SAC, TD3 | ✅ Passed: track 0 crashes/11.6 cm; intercept 96.9% capture at 75M; SAC/TD3 hover in 2M steps |
 | **6** | `sweep.py` + `analysis/` | Headline figure: performance vs α with bootstrap CIs |
 
 Phase 0's gate is a **dynamics port check against your own numpy** — distinct

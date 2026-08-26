@@ -31,7 +31,8 @@ def reward_terms(
     action: Array,
     prev_action: Array,
     task_state,
-    terminated: Array,
+    term_fail: Array,
+    success: Array,
     params: EnvParams,
 ) -> dict[str, Array]:
     """Per-component breakdown; keys match RewardWeights fields."""
@@ -57,7 +58,7 @@ def reward_terms(
         "action": -w.action * jnp.dot(action, action),
         "action_rate": -w.action_rate * jnp.dot(da, da),
         "power": -w.power * power,
-        "crash": jnp.where(terminated, -w.crash, 0.0),
+        "crash": jnp.where(term_fail & ~success, -w.crash, 0.0),
     }
 
 
@@ -66,8 +67,11 @@ def reward_total(
     action: Array,
     prev_action: Array,
     task_state,
-    terminated: Array,
+    term_fail: Array,
+    success: Array,
     params: EnvParams,
 ) -> Array:
-    terms = reward_terms(x, action, prev_action, task_state, terminated, params)
+    terms = reward_terms(
+        x, action, prev_action, task_state, term_fail, success, params
+    )
     return sum(terms.values())

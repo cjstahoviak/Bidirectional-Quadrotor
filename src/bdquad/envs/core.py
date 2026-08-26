@@ -73,7 +73,7 @@ class QuadEnv:
         dp = jax.random.normal(k_pos, (3,)) * init.pos_scale
         n = jnp.linalg.norm(dp)
         dp = dp * jnp.minimum(1.0, 0.8 * params.term.pos / jnp.maximum(n, 1e-9))
-        p = task_state.target_pos + dp
+        p = self.task.vehicle_center(task_state) + dp
 
         v = jax.random.normal(k_vel, (3,)) * init.vel_scale
 
@@ -119,10 +119,15 @@ class QuadEnv:
         task_new = self.task.step(state.task, params)
         t_new = state.t + 1
 
-        term = self._terminated(x_new, task_new, params)
+        term_fail = self._terminated(x_new, task_new, params)
+        success = self.task.success(task_new, x_new, params) & ~term_fail
+        term = term_fail | success
         trunc = (t_new >= params.horizon) & ~term
 
-        r_raw = reward_total(x_new, a, state.prev_action, task_new, term, params)
+        reward_fn = self.task.reward if self.task.reward is not None else reward_total
+        r_raw = reward_fn(
+            x_new, a, state.prev_action, task_new, term_fail, success, params
+        )
         reward = jnp.where(jnp.isfinite(r_raw), r_raw, -params.reward.crash)
 
         state_st = EnvState(x=x_new, prev_action=a, t=t_new, task=task_new)
@@ -135,9 +140,15 @@ class QuadEnv:
         )
         obs_out = jnp.where(done, obs_re, obs_st)
 
+        # relative speed at the moment of success: the capture-impulse metric
+        ev = task_new.target_vel - x_new[V]
+        capture_speed = jnp.where(success, jnp.linalg.norm(ev), 0.0)
+
         info = {
             "terminated": term,
             "truncated": trunc,
+            "success": success,
+            "capture_speed": capture_speed,
             "final_obs": obs_st,
             "discount": 1.0 - term.astype(obs_st.dtype),
         }

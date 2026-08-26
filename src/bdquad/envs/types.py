@@ -94,12 +94,57 @@ class InitBounds:
 
 
 @struct.dataclass
+class TrackConfig:
+    """Sum-of-sinusoids reference for the track task (two harmonics/axis).
+
+    Per-episode randomised amplitudes, frequencies and phases give a smooth,
+    persistently-changing target with analytic velocity and acceleration --
+    no per-step randomness, so trajectories are reproducible from the reset
+    key alone. Peak per-axis speed is bounded by ``2 * amp_max * omega_max``.
+    """
+
+    amp_min: float = 0.2  # m
+    amp_max: float = 1.2
+    omega_min: float = 0.3  # rad/s
+    omega_max: float = 2.0
+
+
+@struct.dataclass
+class InterceptConfig:
+    """Constant-velocity target; capture on proximity (DESIGN.md section 7).
+
+    Capture is a purely geometric test -- no contact simulation. The relative
+    speed at capture is reported (``info["capture_speed"]``) so the implied
+    impulse is available as a metric.
+
+    Reward shape: closing-speed shaping plus a proximity kernel and a capture
+    bonus. The bonus must dominate the discounted value of shadowing the
+    target without capturing (~ proximity_peak / (1 - gamma) ~ 100), or
+    "hover next to it forever" outscores capture -- the D24 lesson applied
+    in reverse.
+    """
+
+    r_capture: float = 0.2  # m
+    spawn_r_min: float = 3.0  # m from origin
+    spawn_r_max: float = 4.5
+    speed_min: float = 0.5  # m/s
+    speed_max: float = 2.5
+    w_close: float = 0.3  # closing-speed shaping weight
+    close_scale: float = 4.0  # m/s normalisation
+    w_prox: float = 0.5
+    prox_sigma: float = 1.0  # m
+    capture_bonus: float = 200.0
+
+
+@struct.dataclass
 class EnvParams:
     body: BodyParams = struct.field(default_factory=BodyParams)
     act: ActuatorParams = struct.field(default_factory=ActuatorParams)
     reward: RewardWeights = struct.field(default_factory=RewardWeights)
     term: TerminationBounds = struct.field(default_factory=TerminationBounds)
     init: InitBounds = struct.field(default_factory=InitBounds)
+    track: TrackConfig = struct.field(default_factory=TrackConfig)
+    intercept: InterceptConfig = struct.field(default_factory=InterceptConfig)
     dt: float = 0.01  # 100 Hz, undecimated: a reversal spans ~9 policy steps
     horizon: int = 1000  # 10 s episodes
 
@@ -121,10 +166,19 @@ class EnvState:
     task: Any  # task-specific state; must expose target_pos / target_vel
 
 
+def _never_succeeds(task_state, x, params) -> Array:
+    del task_state, params
+    return jnp.zeros((), bool)
+
+
+def _center_on_target(task_state) -> Array:
+    return task_state.target_pos
+
+
 @dataclasses.dataclass(frozen=True)
 class Task:
-    """A task is data plus three pure callables; the env core never branches
-    on task identity.
+    """A task is data plus pure callables; the env core never branches on
+    task identity.
 
     ``reset(key, params) -> task_state``; ``step(task_state, params) ->
     task_state`` advances any time-varying reference by one dt; ``obs``
@@ -132,6 +186,18 @@ class Task:
     must expose ``target_pos`` and ``target_vel`` -- the shared relative-error
     interface that lets hover, track and intercept use one observation
     structure.
+
+    ``success(task_state, x, params) -> bool`` is a task-defined *successful*
+    termination (intercept's capture). It terminates the episode -- no value
+    bootstrap, like any true terminal -- but is reported separately in
+    ``info`` and never draws the crash penalty.
+
+    ``reward`` overrides the default kernel reward when set; signature
+    ``(x, action, prev_action, task_state, term_fail, success, params)``.
+
+    ``vehicle_center(task_state) -> (3,)`` is where the *vehicle's* initial
+    position distribution is centred. Hover and track centre on the target;
+    intercept centres on the origin with the target spawned away from it.
     """
 
     name: str
@@ -139,6 +205,9 @@ class Task:
     step: Callable[[Any, EnvParams], Any]
     obs: Callable[[Any, Array], Array]
     obs_dim: int
+    success: Callable[[Any, Array, EnvParams], Array] = _never_succeeds
+    reward: Callable | None = None
+    vehicle_center: Callable[[Any], Array] = _center_on_target
 
 
 def default_env_params(
@@ -146,3 +215,22 @@ def default_env_params(
 ) -> EnvParams:
     """EnvParams for one point on the alpha axis, defaults elsewhere."""
     return EnvParams(act=alpha_config(alpha, mechanism), **overrides)
+
+
+def task_env_params(
+    task_name: str, alpha: float = 1.0, mechanism: str = "blade", **overrides
+) -> EnvParams:
+    """Per-task EnvParams. One place, so experiment code cannot drift.
+
+    Hover and track use the defaults. Intercept widens the *relative*
+    position bound (the vehicle starts 3-4.5 m from the target and must be
+    allowed to lose ground briefly before the miss is called) and tightens
+    the initial position scatter around the origin spawn.
+    """
+    p = default_env_params(alpha, mechanism, **overrides)
+    if task_name == "intercept":
+        p = p.replace(
+            term=p.term.replace(pos=8.0),
+            init=p.init.replace(pos_scale=0.5),
+        )
+    return p

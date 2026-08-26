@@ -24,14 +24,14 @@ and seeds in an end-to-end JAX simulator.
 | 2 | Environment core, hover task, autoreset | done |
 | 3 | PPO vertical slice | done |
 | 4 | Constrained allocator, classical baseline | done |
-| 5 | Track and intercept tasks; SAC, TD3 | planned |
+| 5 | Track and intercept tasks; SAC, TD3 | done |
 | 6 | Sweep driver and analysis | planned |
 
 ## Setup
 
 ```sh
 python -m venv .venv && .venv/bin/pip install -e ".[dev]"
-.venv/bin/python -m pytest            # 160 tests
+.venv/bin/python -m pytest            # 184 tests
 .venv/bin/python scripts/phase1_actuator_report.py
 ```
 
@@ -44,7 +44,7 @@ default.
 src/bdquad/dynamics/   quaternion, rigidbody, actuators, aero, integrate, params
 src/bdquad/control/    geometric controller, constrained allocator, baseline
 src/bdquad/envs/       gymnax-style env core, obs, rewards, tasks/
-src/bdquad/algos/      in-tree PPO (truncation-aware GAE, hover-biased init)
+src/bdquad/algos/      in-tree PPO, SAC, TD3 (truncation-aware, hover-biased init)
 tests/reference/       vendored numpy env; the port oracle, deleted after Phase 1
 scripts/               verification reports
 ```

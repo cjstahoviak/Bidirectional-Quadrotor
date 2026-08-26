@@ -8,7 +8,7 @@ Every decision below is written so a reviewer's likely objection is visible
 next to the answer. Where a claim was measured rather than reasoned, the
 measurement is cited.
 
-**Status:** Phases 0-4 are implemented and tested. Phases 3-6 are designed
+**Status:** Phases 0-5 are implemented and tested. Phases 3-6 are designed
 but not yet built; decisions concerning them are recorded here so they are not
 re-litigated later.
 
@@ -498,6 +498,69 @@ robustness, with its knee near α ≈ 0.15 on hover.
 
 ---
 
+### D28. Task suite: track is analytic, intercept is capture-or-miss
+
+**Decision.** Track's reference is a per-episode randomised sum of two
+sinusoids per axis with analytic velocity and acceleration; the default kernel
+reward applies unchanged because errors are already target-relative, and the
+only task-specific observation is the target's acceleration (the one extra
+derivative a feedforward tracker needs — nothing about the future is
+revealed). Intercept flies a constant-velocity target spawned 3–4.5 m out;
+capture is a geometric proximity test that ends the episode as a *successful
+termination* — a new, third episode outcome alongside failure and truncation —
+with the relative speed at capture reported so the implied impulse `m·v_rel`
+is a metric, per the no-contact-simulation decision (D2). A target escaping
+the widened relative bound is an ordinary failure, so episodes resolve as
+capture-or-miss well inside the horizon.
+
+The `Task` interface grew three optional members to express this —
+`success`, `reward`, `vehicle_center` — so the env core still never branches
+on task identity. Success terminates without bootstrap (it is a true
+terminal), never draws the crash penalty, and is reported separately.
+
+**Intercept's reward is custom, and D24 applies in reverse.** The hover
+kernels would score *shadowing* the target, and with positive per-step
+shaping, shadowing forever outscores capturing; the capture bonus (200) must
+dominate the discounted value of shadowing (~100). Pursuit shaping is closing
+speed — positive while approaching, negative while fleeing — a gradient that
+exists from the first step, long before the sparse bonus is ever seen. The
+actuation costs are identical to the default reward's (pinned by test), so
+the α-fairness controls of D10 extend to all tasks.
+
+---
+
+### D29. Replay stores the true successor; truncation bootstraps there too
+
+**Decision.** Off-policy transitions store `final_obs` as `next_obs` and a
+`terminated` flag that excludes truncation.
+
+**Why.** The replay edition of D22: with the autoreset observation as
+`next_obs`, the critic target for a crash step is the value of a *freshly
+reset* state — systematically optimistic, learned across episode boundaries.
+With truncation stored as terminal, every time-limit end zeroes a bootstrap
+that should exist. Both are silent. The env test forces one truncation and
+one crash through the real environment and asserts the stored flag for each.
+
+---
+
+### D30. SAC and TD3 carry the same fairness controls as PPO
+
+**Decision.** Both off-policy actors are tanh-squashed with the pre-squash
+bias initialised at `atanh(hover_action)`, so the untrained deterministic
+action is the hover action at every α — the same shared physical starting
+condition as the PPO init (D23). Both are in-tree (D1), share one replay
+buffer implementation and one evaluation path with PPO (`evaluate` takes a
+pluggable `act_fn`), and run end-to-end jitted with seeds vmappable.
+
+Parallel-env off-policy: each iteration steps `num_envs=128` envs once and
+performs 8 gradient updates, an update-to-data ratio of 1/16 per sample —
+wall-clock-efficient on the GPU at some cost in sample efficiency, which is
+acceptable because SAC/TD3 are the algorithm-robustness check (E1b), not the
+primary instrument. Note `vmap` over seeds replicates the replay buffer per
+seed; size it accordingly.
+
+---
+
 ## Part II — What the stack tests over
 
 ### The factor space
@@ -560,7 +623,7 @@ argument rather than a benchmark number. Full design in `DESIGN.md` §9.
 
 ## Part III — What the test suite actually pins
 
-160 tests, all passing. They are grouped by what would break if the property
+184 tests, all passing. They are grouped by what would break if the property
 failed, not by module.
 
 **Port correctness** (`test_quaternion.py`, `test_port_dynamics.py`) — the JAX
@@ -621,6 +684,26 @@ scaling under saturation, and raises collective to buy torque headroom; it
 vmaps over α; the baseline pipeline emits normalised finite actions, holds the
 equilibrium hover at α ∈ {0, 0.5, 1}, and reproduces the unconstrained
 reference controller bit-for-bit on mild states at α = 1.
+
+**Task semantics** (`test_tasks.py`) — the track reference's analytic
+velocity and acceleration match finite differences of its position and the
+stepped reference never drifts from the closed form; target speed respects
+the config bound; riding the reference scores like a perfect hover; capture
+is a success termination with the bonus, no crash penalty, a zero discount
+and the correct reported capture speed, while a miss fails ordinarily;
+closing-speed shaping rewards approach over flight; the intercept vehicle
+spawns near the origin with no episode born captured or born out of bounds;
+the target flies an exact straight line; intercept's actuation costs equal
+the default reward's (the D10 fairness controls extend to all tasks); and
+batched random rollouts stay clean on both tasks at α ∈ {0, 1}.
+
+**Off-policy machinery** (`test_offpolicy.py`) — the replay buffer inserts
+and wraps circularly and samples only valid rows; the stored terminated flag
+excludes truncation, exercised through the real environment for both a
+time-limit end (bootstraps) and a crash (does not); the tanh-squash
+log-density matches the change-of-variables formula; SAC and TD3 actors
+initialise at the hover action; and both trainers run jitted, with finite
+metrics, deterministically, and vmapped over seeds with differing curves.
 
 **Measured behaviour** — the corrected transient direction (D5), the
 `α^(−3/2)` power relation, and the two reward/optimization failure modes
