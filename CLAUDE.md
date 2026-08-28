@@ -30,7 +30,8 @@ where I/O is far slower.
 
 ```sh
 pip install -e ".[dev]"                  # CPU; for GPU: pip install "jax[cuda12]"
-python -m pytest                          # full suite (~5 min CPU)
+python -m pytest -m "not slow"            # 189 correctness tests, ~2 min
+python -m pytest                          # + 11 that train or run long rollouts
 python -m pytest tests/test_actuators.py  # single file during iteration
 
 # phase gates (each reproduces a committed figure in docs/figures/)
@@ -73,14 +74,52 @@ results/                 sweep outputs (gitignored; figures/summaries are commit
 - **Reward changes are decisions.** The kernel structure exists because the
   quadratic version trained suicide policies (D24). Record changes in
   DECISIONS.md.
-- Tests run in float64 (`tests/conftest.py`); training runs float32.
+- Tests run in float64 and **pin `JAX_PLATFORMS=cpu`** (`tests/conftest.py`):
+  they are correctness checks, small enough that GPU compile overhead
+  dominates, and float64 is heavily penalised on consumer NVIDIA cards.
+  Override with `JAX_PLATFORMS=cuda python -m pytest` to exercise the GPU
+  path. Training runs float32 and uses the GPU normally.
 - Model identifiers never go into commits, code, or docs.
 
 ## State of the science
 
-All machinery is validated (gates green, 190+ tests); **the full grids have
-not been run**. Validated single runs at α=1: PPO hover 94% of max return /
-4.5 cm; track 11.6 cm vs moving target; intercept 96.9% capture at 75M;
-SAC/TD3 hover in 2M. Classical baseline across α shows the hypothesized
-saturating curve (knee ≈ 0.15 on hover). The α=0 reachability check ran in
-the phase 6 gate. Next actions live in `scripts/run_full_sweeps.py`.
+All six phases are built and gated; **no full grid has been run.** Everything
+remaining is running experiments, not writing machinery.
+
+Validated single runs at α=1 (each reproduces a figure in `docs/figures/`):
+
+| | |
+|---|---|
+| PPO hover | 94% of max return, 0/256 crashes, 4.5 cm settled (30M steps) |
+| PPO track | 0 crashes, full horizon, 11.6 cm vs a moving target (30M) |
+| PPO intercept | 96.9% capture, mean capture speed 2.16 m/s (75M) |
+| SAC / TD3 hover | learned in 2M steps — 15x fewer samples than PPO |
+| Classical baseline | flies at every α; crashes fall 2.0%→0.4%, knee ≈ 0.15 |
+| Phase 6 pipeline | validated on a reduced grid; α=0 learns every task |
+
+## Next actions (start here)
+
+```sh
+python -m pytest -m "not slow"                                  # ~2 min, expect 189 passed
+python scripts/run_full_sweeps.py --sweeps e1a --out results     # the headline grid
+python scripts/run_full_sweeps.py --sweeps e1b e2 e3 --out results
+python scripts/run_full_sweeps.py --analyze --e4 --out results   # figures + robustness
+```
+
+1. **E1a is the long pole** (~8.1B env steps). Watch the throughput the driver
+   prints for its first cell before committing to the rest; at ≥1M steps/s
+   this is hours, not days.
+2. **Raise `SweepSpec.chunk_size`** if VRAM allows — 16 for PPO cells, 4 for
+   off-policy (each vmapped pair replicates a 500k replay buffer). Cheapest
+   available throughput win.
+3. **Watch α=0 on hover.** The reduced grid put α=0 *ahead* of α=1 at equal
+   budget (return 651 vs 612, 3 seeds, wide CIs). Noise at that sample size,
+   but if it survives 10 seeds it speaks to claim C4 (training dynamics), and
+   the natural explanation is a smaller effective exploration volume at α=0.
+   Do not "fix" it — measure it.
+4. The E2 matched-authority ablation is the one a reviewer is most likely to
+   demand; E4's rotor-failure case may be the most practically compelling
+   result. Both are already implemented.
+
+`tests/reference/` (the vendored numpy port oracle) is deletable whenever you
+are satisfied with the dynamics port, along with `test_port_dynamics.py`.

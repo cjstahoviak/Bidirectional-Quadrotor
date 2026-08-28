@@ -51,7 +51,8 @@ a manifest with the git revision it ran from.
 
 ```sh
 python -m venv .venv && .venv/bin/pip install -e ".[dev]"
-.venv/bin/python -m pytest            # 199 tests
+.venv/bin/python -m pytest -m "not slow"   # 189 tests, ~2 min
+.venv/bin/python -m pytest                 # all 200 (adds training tests)
 .venv/bin/python scripts/phase1_actuator_report.py
 ```
 

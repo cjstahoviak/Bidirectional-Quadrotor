@@ -86,6 +86,7 @@ def test_controller_matches_reference(ref_env, params):
         assert np.abs(got - want).max() < 1e-10
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("n_steps", [10_000])
 def test_trajectory_matches_reference(ref_env, params, n_steps):
     """Closed-loop rollout with the geometric controller in the loop.

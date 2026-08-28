@@ -185,6 +185,7 @@ def test_train_vmaps_over_seeds_and_seeds_differ():
     )
 
 
+@pytest.mark.slow
 def test_short_training_improves_episode_length():
     """A weak but reliable learning signal at a tiny budget: the policy
     survives visibly longer than at initialisation. Full learning is the

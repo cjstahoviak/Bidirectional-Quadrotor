@@ -142,6 +142,7 @@ def _tiny(kind):
     return make_train_td3(cfg, ENV, p, bias), cfg
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("kind", ["sac", "td3"])
 def test_train_runs_jitted_finite_and_deterministic(kind):
     (train, _), cfg = _tiny(kind)
@@ -154,6 +155,7 @@ def test_train_runs_jitted_finite_and_deterministic(kind):
                            out2["metrics"]["ep_return"])
 
 
+@pytest.mark.slow
 @pytest.mark.parametrize("kind", ["sac", "td3"])
 def test_train_vmaps_over_seeds(kind):
     (train, _), cfg = _tiny(kind)

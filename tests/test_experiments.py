@@ -99,6 +99,7 @@ def test_make_env_params_applies_matching():
     )
 
 
+@pytest.mark.slow
 def test_uniform_trainer_contract_across_algos():
     env = make_env("hover")
     p = make_env_params("hover", 1.0)
@@ -131,6 +132,7 @@ def test_uniform_trainer_contract_across_algos():
 
 # ------------------------------------------------------------ sweep driver
 
+@pytest.mark.slow
 def test_micro_sweep_end_to_end(tmp_path):
     spec = SweepSpec(
         name="micro",
@@ -176,6 +178,7 @@ def test_micro_sweep_end_to_end(tmp_path):
     assert fig.exists() and fig.stat().st_size > 10_000
 
 
+@pytest.mark.slow
 def test_training_seed_keys_are_shared_across_alpha(tmp_path):
     """Cell j of every alpha shares its initial-condition stream: seed j's
     PRNGKey does not depend on alpha (the paired-seed protocol)."""
@@ -208,6 +211,7 @@ def test_perturbations_change_what_they_claim_and_nothing_else():
     assert jnp.allclose(a[:, 2], 0.0) and jnp.allclose(a[:, [0, 1, 3]], 1.0)
 
 
+@pytest.mark.slow
 def test_evaluate_perturbed_runs_all_cases():
     env = make_env("hover")
     p = make_env_params("hover", 1.0).replace(horizon=50)
@@ -241,6 +245,7 @@ def test_reduced_shrinks_without_changing_structure():
     assert set(r.alphas) <= set(E1A.alphas)
 
 
+@pytest.mark.slow
 def test_perturbed_evaluation_is_reproducible_across_processes():
     """Eval keys must not depend on hash(name): Python randomises string
     hashes per process, which would change the evaluation episodes between
