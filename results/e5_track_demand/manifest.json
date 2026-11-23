@@ -1,0 +1,76 @@
+{
+  "spec": {
+    "name": "e5_track_demand",
+    "cells": [
+      {
+        "task": "track",
+        "algo": "ppo",
+        "mechanism": "blade",
+        "matched_authority": false,
+        "variant": "demand0.5g"
+      },
+      {
+        "task": "track",
+        "algo": "ppo",
+        "mechanism": "blade",
+        "matched_authority": false,
+        "variant": "demand1.5g"
+      },
+      {
+        "task": "track",
+        "algo": "ppo",
+        "mechanism": "blade",
+        "matched_authority": false,
+        "variant": "demand2g"
+      },
+      {
+        "task": "track",
+        "algo": "ppo",
+        "mechanism": "blade",
+        "matched_authority": false,
+        "variant": "demand3g"
+      }
+    ],
+    "alphas": [
+      0.0,
+      0.15,
+      0.3,
+      0.5,
+      0.75,
+      1.0
+    ],
+    "n_seeds": 10,
+    "scale": 1.0,
+    "seed0": 0,
+    "eval_envs": 4096,
+    "chunk_size": 16,
+    "save_policies": true,
+    "hist_bins": 40,
+    "algo_overrides": {}
+  },
+  "git_rev": "001cde2d27badae4856d4df5863386162306ce62",
+  "started": "2026-09-07T19:59:41",
+  "cells": {
+    "track__ppo__blade__free__demand0.5g": {
+      "timesteps": 30000000,
+      "wall_seconds": 753.4,
+      "env_steps_total": 1800000000
+    },
+    "track__ppo__blade__free__demand1.5g": {
+      "timesteps": 30000000,
+      "wall_seconds": 761.7,
+      "env_steps_total": 1800000000
+    },
+    "track__ppo__blade__free__demand2g": {
+      "timesteps": 30000000,
+      "wall_seconds": 763.5,
+      "env_steps_total": 1800000000
+    },
+    "track__ppo__blade__free__demand3g": {
+      "timesteps": 30000000,
+      "wall_seconds": 773.7,
+      "env_steps_total": 1800000000
+    }
+  },
+  "finished": "2026-09-07T20:50:33"
+}

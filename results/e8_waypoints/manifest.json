@@ -1,0 +1,40 @@
+{
+  "spec": {
+    "name": "e8_waypoints",
+    "cells": [
+      {
+        "task": "waypoints",
+        "algo": "ppo",
+        "mechanism": "blade",
+        "matched_authority": false,
+        "variant": ""
+      }
+    ],
+    "alphas": [
+      0.0,
+      0.15,
+      0.3,
+      0.5,
+      0.75,
+      1.0
+    ],
+    "n_seeds": 10,
+    "scale": 1.0,
+    "seed0": 0,
+    "eval_envs": 4096,
+    "chunk_size": 16,
+    "save_policies": true,
+    "hist_bins": 40,
+    "algo_overrides": {}
+  },
+  "git_rev": "001cde2d27badae4856d4df5863386162306ce62",
+  "started": "2026-09-07T21:36:48",
+  "cells": {
+    "waypoints__ppo__blade__free": {
+      "timesteps": 30000000,
+      "wall_seconds": 612.3,
+      "env_steps_total": 1800000000
+    }
+  },
+  "finished": "2026-09-07T21:47:00"
+}

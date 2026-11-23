@@ -217,5 +217,18 @@ __marimo__/
 # Streamlit
 .streamlit/secrets.toml
 
-# sweep outputs (figures + summaries are committed; raw runs are not)
-results/
+# Sweep outputs. Raw runs (per-cell .npz, policies, renders, logs) stay local;
+# each run's small JSON (summary, manifest, eval-only rows) is committed along
+# with the figures under docs/figures/.
+results/*
+!results/*/
+results/*/*
+!results/*/summary.json
+!results/*/manifest.json
+!results/*/classical*.json
+!results/*/e4_robustness.json
+# ...except the phase-6 pipeline check's reduced runs
+results/*_reduced/
+
+# Background papers kept locally
+references/

@@ -1,0 +1,68 @@
+{
+  "spec": {
+    "name": "e1a_alpha_sweep_100m",
+    "cells": [
+      {
+        "task": "hover",
+        "algo": "ppo",
+        "mechanism": "blade",
+        "matched_authority": false,
+        "variant": ""
+      },
+      {
+        "task": "track",
+        "algo": "ppo",
+        "mechanism": "blade",
+        "matched_authority": false,
+        "variant": ""
+      },
+      {
+        "task": "intercept",
+        "algo": "ppo",
+        "mechanism": "blade",
+        "matched_authority": false,
+        "variant": ""
+      }
+    ],
+    "alphas": [
+      0.0,
+      0.15,
+      0.3,
+      0.5,
+      0.75,
+      1.0
+    ],
+    "n_seeds": 10,
+    "scale": 1.0,
+    "timesteps": 100000000,
+    "seed0": 0,
+    "eval_envs": 4096,
+    "chunk_size": 16,
+    "save_policies": true,
+    "hist_bins": 40,
+    "algo_overrides": {}
+  },
+  "git_rev": "001cde2d27badae4856d4df5863386162306ce62",
+  "started": "2026-09-09T09:25:23",
+  "cells": {
+    "hover__ppo__blade__free": {
+      "timesteps": 100000000,
+      "wall_seconds": 1324.5,
+      "env_steps_total": 6000000000,
+      "resumed": true
+    },
+    "track__ppo__blade__free": {
+      "timesteps": 100000000,
+      "wall_seconds": 1408.6,
+      "env_steps_total": 6000000000,
+      "resumed": true
+    },
+    "intercept__ppo__blade__free": {
+      "timesteps": 100000000,
+      "wall_seconds": 1455.2,
+      "env_steps_total": 6000000000,
+      "resumed": true
+    }
+  },
+  "finished": "2026-09-09T09:25:23"
+}
