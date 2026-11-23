@@ -133,11 +133,11 @@ def main() -> int:
     print(f"\nwrote {path}")
 
     # ------------------------------------------------------------------ gate
-    ok = (ev["crash_frac"] <= 0.02 and ev["settled_pos_err"] < 0.25
+    ok = (ev["crash_frac"] <= 0.02 and ev["settled_pos_rmse"] < 0.25
           and ev["ep_len_mean"] > 0.95 * int(env_params.horizon))
     print(f"\nGATE {'PASSED' if ok else 'FAILED'}: "
           f"crash_frac={ev['crash_frac']:.3f} (<=0.02), "
-          f"settled_pos_err={ev['settled_pos_err']:.3f} m (<0.25), "
+          f"settled_pos_rmse={ev['settled_pos_rmse']:.3f} m (<0.25), "
           f"ep_len={ev['ep_len_mean']:.0f} (>950)")
     return 0 if ok else 1
 

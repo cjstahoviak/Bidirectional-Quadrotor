@@ -46,7 +46,7 @@ def main() -> int:
         )
         rows.append((alpha, ev))
         print(f"| {alpha:5.2f} | {ev['crash_frac']:6.3f} | {ev['ep_len_mean']:6.0f} "
-              f"| {ev['return_iqm']:8.1f} | {ev['settled_pos_err']:15.4f} |")
+              f"| {ev['return_iqm']:8.1f} | {ev['settled_pos_rmse']:15.4f} |")
 
     import matplotlib
 
@@ -93,9 +93,9 @@ def main() -> int:
         by_alpha[0.0]["crash_frac"] <= 0.03
         and all(by_alpha[a]["crash_frac"] <= 0.015 for a in (0.5, 1.0))
         and all(
-            e["settled_pos_err"] < 0.05
+            e["settled_pos_rmse"] < 0.05
             for _, e in rows
-            if np.isfinite(e["settled_pos_err"])
+            if np.isfinite(e["settled_pos_rmse"])
         )
     )
     print(f"\nGATE {'PASSED' if ok else 'FAILED'}: "

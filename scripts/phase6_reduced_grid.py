@@ -2,7 +2,7 @@
 
 Four parts, in order of what they de-risk:
 
-1. **E1a-reduced** -- hover x PPO x alpha {0, 0.5, 1} x 3 seeds at 20% budget,
+1. **E1a-reduced** -- hover x PPO x alpha {0, 0.5, 1} x 3 seeds at 30% budget,
    through the real sweep driver, summarised with the real statistics, drawn
    with the real figure code. This is the pipeline the GPU machine runs at
    full scale; only the spec differs.
@@ -17,7 +17,7 @@ Four parts, in order of what they de-risk:
    policies, previewing the rotor-failure-vs-alpha comparison.
 
 Gate criteria are mechanical (files exist, everything finite, alpha = 0
-*learns*); scientific observations are printed, never gated on -- at 20%
+*learns*); scientific observations are printed, never gated on -- at 30%
 budget the numbers are mid-training and only directions are meaningful.
 
 Run: ``python scripts/phase6_reduced_grid.py [--out results]``
@@ -88,8 +88,10 @@ def main() -> int:
     print(f"wrote {fig}")
 
     d = np.load(out / "hover__ppo__blade__free.npz")
-    if not all(np.isfinite(d[k]).all() for k in d.files if k.startswith("eval_re")):
-        failures.append("non-finite eval metrics in reduced sweep")
+    # Return only: task-specific metrics (reference acceleration, segment
+    # time, impulse recovery) are NaN by design on tasks that lack them.
+    if not all(np.isfinite(d[k]).all() for k in d.files if k.startswith("eval_return")):
+        failures.append("non-finite eval returns in reduced sweep")
 
     # ---------------------------------------- 2. alpha = 0 reachability
     # Criteria are budget-RELATIVE. At a reduced budget the deterministic
@@ -153,7 +155,7 @@ def main() -> int:
     n_seeds = len(d["seeds"])
     hdr = f"  {'':>8} " + "".join(f"{k:>12}" for k in
                                   ("nominal", "wind_2ms", "mass_p20", "rotor_out"))
-    print(hdr + "   (crash_frac, seed 0, 20% budget)")
+    print(hdr + "   (crash_frac, seed 0, 30% budget)")
     for ai, aval in ((a0, 0.0), (a1, 1.0)):
         p_i = make_env_params("hover", aval)
         bias = tuple(float(b) for b in np.asarray(
