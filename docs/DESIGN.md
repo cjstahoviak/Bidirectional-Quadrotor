@@ -1,6 +1,7 @@
-# Bidirectional Quadrotor RL — Design Plan
+# Bidirectional Quadrotor RL — Design
 
-Status: **draft for review** · Target: ICRA
+Status: **built and run** — all six phases gated, experiments E1a–E8 run at
+two budgets (`RESULTS.md`, `CONCLUSIONS.md`) · Target: ICRA
 
 ---
 
@@ -36,6 +37,38 @@ Let `α ∈ [0, 1]` be the reverse-thrust fraction:
 - **C5** Results are robust to *how* α is physically realised (two mechanisms,
   below).
 
+**Restated after E1a** (`RESULTS.md`). The full grid found α null on every
+performance and safety metric on all three tasks: return, capture rate,
+crash rate, altitude lost, settling. The α = 0 policy sits at its ω = 0
+floor about as rarely as the α = 1 policy chooses to reverse on hover and
+track; on intercept the α = 1 policies do reverse (8% of rotor-steps, to
+brake into the capture) and arrive at the same capture rate for slightly
+more energy. Reverse authority does not change what a learned policy can
+*achieve* unless the task demands something outside the unidirectional
+feasible set. Two capabilities are outside it: downward acceleration beyond
+1 g (negative collective; at thrust-to-weight `TWR` the limit at fraction α
+is `g(1 + TWR·α)`), and torque without collective (negative differential,
+what inverted recovery needs). C1 and C2 therefore become one claim with a
+prediction attached:
+
+- **C1′** The knee is set by the task's demand. For a peak downward
+  acceleration demand `a_req`, `α* ≈ (a_req/g − 1)/TWR`, and `α* = 0` for
+  demands below 1 g. E1a is the below-1 g end of that curve, not a null.
+  The prediction assumes the vehicle stays upright. Under D34 (no tilt
+  clause) it holds only while the demand changes faster than the vehicle
+  can invert (~0.4 s for the geometric controller), so the demand's
+  *timescale* is part of the sweep, not just its magnitude (E5,
+  `RESULTS.md`).
+
+E5–E8 (§9) sweep the demand. E1a's tasks stay unchanged as the
+benign-regime reference, where the learned α = 0 policy matches the
+classical controller at α = 1 and the classical controller crashes 0.0% at
+every α.
+
+**How the claims fared** is `CONCLUSIONS.md`: C1, C2 and C3 are not
+supported, C4 holds in both directions as a fact about learners, C5 holds
+in the null sense, and C1′ survives as a direction rather than a knee.
+
 ---
 
 ## 2. Framework decision
@@ -55,8 +88,11 @@ support C4 credibly).
 - **Algorithms:** vendored in-tree (purejaxrl-derived) rather than pip
   dependency, so the algorithm code is auditable and citable.
 
-**Stack:** `jax`, `flax`, `optax`, `distrax`, `chex`, `tyro` (typed configs),
-`rliable` (analysis), `pytest`. Logs to local parquet as source of truth.
+**Stack:** `jax`, `flax`, `optax`, `chex`, `numpy`; `pytest`, `matplotlib`
+and `scipy` for tests and figures. The statistics (IQM, stratified
+bootstrap, paired contrasts) are in-repo (D31). Each run is stored as one
+`.npz` per cell with the trained policies, a JSON manifest and a JSON
+summary.
 
 ---
 
@@ -217,17 +253,26 @@ shared across α to avoid introducing a confound.
 These must be **separate flags**. GAE bootstraps on time-limit truncation but
 not on true termination; conflating them silently biases value estimates.
 
-**Terminate** on any of:
-- `‖p − p_target‖ > pos_bound`
-- tilt beyond `θ_max` (body-z vs world-z)
+**Terminate** on any of (D34):
+- `‖p − p_target‖ > 20 m` — an arena sized as a divergence guard, not a
+  task bound
 - `‖ω_b‖ > rate_max`
 - non-finite state (guard)
 
+There is **no attitude clause and no ground plane**. Altitude lost is
+measured and a ground at any height is a post-hoc threshold on it.
+
 **Truncate** at the horizon, with bootstrapping.
 
-Early termination bounds the value target, which matters here because the
-current reward is unbounded below — a diverging episode returns ~`−1e6` and
-destabilises the critic.
+**Why there is no tilt clause** (there was one, `θ_max = 120°`). Measured on
+policies trained with it: hover and track never approach it (p90 of per-episode max tilt is
+53–66°, occupancy above 90° is ~0), so it cannot be what suppresses reverse
+use there. On intercept it is the *dominant* termination — 12/13, 10/11 and
+25/25 of the best seeds' crashes at α = 0, 0.5, 1 are tilt terminations, and
+~0.5% of alive steps sit in the 105–120° band. A quad at 120° with reverse
+authority can still push *up* (`cos 120° = −0.5`); one without it cannot.
+The clause therefore ended episodes in exactly the regime where α should
+matter. Rationale for no ground and for the arena size in D34.
 
 ### 4.5 Integration
 
@@ -243,7 +288,7 @@ This requires `dynamics()` to become a pure `f(x, u, params)` rather than readin
 
 ## 5. Reward
 
-Controller-free. The current reward routes through `des()` and scores attitude
+Controller-free. The reference numpy env's reward routes through `des()` and scores attitude
 against the *geometric controller's* desired attitude `qd` — which is (a) a
 function of the controller gains `kp`/`kv`, and (b) generated by an allocator
 (`G1inv`) that emits unbounded negative thrust, i.e. an **inherently fully
@@ -297,18 +342,26 @@ src/bdquad/
     integrate.py      # RK4
     params.py         # frozen dataclasses
   control/
-    geometric.py      # ported baseline controller
+    geometric.py      # ported geometric controller
     allocation.py     # constrained allocator (α-aware)
+    baseline.py       # controller + allocator as the classical baseline
   envs/
-    core.py           # gymnax-style Environment, autoreset, trunc/term
-    obs.py  rewards.py  curriculum.py
-    tasks/  hover.py  track.py  intercept.py
+    core.py           # gymnax-style Environment, autoreset, trunc/term, impulses
+    types.py  obs.py  rewards.py
+    tasks/  hover.py  track.py  intercept.py  waypoints.py
   algos/
     ppo.py  sac.py  td3.py
+    common.py         # replay buffer, MLP, polyak
   experiments/
-    configs/  sweep.py        # vmap over seeds
+    registry.py       # tasks, variants, budgets
+    specs.py          # E1A … E8 as data
+    sweep.py          # vmap over (α × seed), resume, manifests
+    robustness.py     # E4 perturbations
   analysis/
-    stats.py  plots.py        # rliable IQM + stratified bootstrap CI
+    stats.py          # IQM + stratified bootstrap CI, sweep summaries
+    plots.py          # headline α curves
+    figures.py        # diagnostic figure family, paired contrasts
+scripts/              # phase gates, sweep runner, readouts, figures, renders
 tests/
 docs/
 ```
@@ -320,8 +373,24 @@ docs/
 | Task | Reference | Termination |
 |---|---|---|
 | **Hover** | fixed setpoint, randomised initial state | bounds (§4.4) |
-| **Track** | moving/changing target — smooth random trajectory (filtered noise or sum-of-sinusoids), plus step changes | bounds, tracking error blow-up |
+| **Track** | moving target — a per-episode randomised sum of two sinusoids per axis, with analytic velocity and acceleration (D28) | bounds (§4.4) |
 | **Intercept** | moving target; success when `‖p − p_tgt‖ < r_capture` | capture (success) or bounds (failure) |
+| **Waypoints** | still target; on capture (intercept's proximity test) it teleports to the captured point plus an isotropic vector of 2–6 m; the episode runs the full horizon and the score is the count (D36) | bounds |
+
+**Demand variants (E5–E7).** Each keeps the base task's reward, horizon
+and observation and turns one knob with a physical unit:
+
+| Variant | Base | Knob | Capability it demands |
+|---|---|---|---|
+| **track-demand** | track | per-episode reference rescaled so peak acceleration is *exactly* `a_req` on every axis, z oriented so its extreme is downward, frequencies 3–6 rad/s (D35). That band turned out to test bandwidth rather than authority at every α (`RESULTS.md`, E5); waypoints is the task that sweeps the demand's timescale | negative collective (downward > 1 g) |
+| **upset-recovery** | hover | `upset120` / `upset180`: initial tilt uniform to 120° / 180° with body-rate scatter 3 / 5 rad/s and velocity scatter 2 / 3 m/s (D37); the plain hover cell (57°, 1 rad/s, 0.5 m/s) is the reference | negative differential (torque at zero collective) |
+| **impulse** | any | `impulse{dv}`: one isotropic velocity impulse of `dv` ∈ {2, 4, 6} m/s plus a body-rate impulse of `2·dv` rad/s along an independent direction, at a time uniform in [1, 8] s, in training and evaluation (D37); recovery metrics stratified by the impulse's vertical direction | both, unplanned |
+
+The target motion is kept isotropic on purpose: horizontal demand is met by
+tilting at any α and acts as a built-in control, so the α effect should
+concentrate in the downward-acceleration phases. The analysis stratifies
+error by the reference's instantaneous acceleration direction (and, for
+intercept, by target elevation) rather than restricting the geometry.
 
 **Intercept without contact simulation.** As discussed: capture is a purely
 geometric proximity test. At the capture instant we record relative velocity and
@@ -338,26 +407,25 @@ without any of the contact-simulation cost.
 | **0** | `quaternion.py`, `rigidbody.py`, `aero.py`, RK4, `params.py` | JAX trajectory matches the numpy env to ~1e-10 over 10k steps with the geometric controller in the loop |
 | **1** | `actuators.py`, α configs, both mechanisms | Step-response + reversal-time plots; verified peak reverse thrust `= α·T_max` under both mechanisms |
 | **2** | `envs/core.py` + hover, autoreset, per-env clock, trunc≠term | 4096 envs under a random policy: no NaN, bounded reward, correct reset semantics |
-| **3** | PPO vertical slice — hover, single α | ✅ Passed: 30M steps, eval return 94% of max, 0/256 crashes, 4.5 cm settled error; seeds vmapped |
-| **4** | `control/` — geometric controller + constrained allocator | ✅ Passed: ≤2% crashes at α=0, ≤0.6% at α≥0.5, ~0 settled error, one gain set across α |
-| **5** | track + intercept; SAC, TD3 | ✅ Passed: track 0 crashes/11.6 cm; intercept 96.9% capture at 75M; SAC/TD3 hover in 2M steps |
-| **6** | `sweep.py` + `analysis/` | ✅ Passed on a reduced grid: pipeline end-to-end; α=0 learns every task (hover at α=0 slightly *ahead* of α=1 at equal reduced budget). Full grids run on the GPU machine. |
+| **3** | PPO vertical slice — hover, single α | ✅ Passed: 30M steps, eval return 94% of max, 0/256 crashes, 3.1 cm settled RMSE; seeds vmapped |
+| **4** | `control/` — geometric controller + constrained allocator | ✅ Passed: 0.0% crashes at every α, ~0 settled error, one gain set across α |
+| **5** | track + intercept; SAC, TD3 | ✅ Passed: track 0 crashes, 0.15 m settled RMSE at 30M; intercept 99.6% capture at 75M; SAC/TD3 hold a stable hover after 2M steps |
+| **6** | `sweep.py` + `analysis/` | ✅ Passed on a reduced grid: pipeline end-to-end; α=0 learns every task. Full grids run on the GPU machine. |
 
-Phase 0's gate is a **dynamics port check against your own numpy** — distinct
-from the SB3 algorithm oracle you (rightly) declined. A quaternion sign error
-that survives to Phase 5 is very hard to diagnose from learning curves. Throw
-the harness away after Phase 1.
-
-Phases 0–1 are unblocked and independent; Phase 1 (`actuators.py`) touches no
-quaternion code at all.
+Phase 0's gate is a **dynamics port check against the reference numpy env**
+(vendored under `tests/reference/`). A quaternion sign error that survives
+to Phase 5 is very hard to diagnose from learning curves. The gate numbers
+above are single runs at α = 1 from `scripts/phase*.py`, which also write
+`docs/figures/phase*.png`; the per-task numbers that matter are the grids'
+(`RESULTS.md`).
 
 ### Constrained allocation (Phase 4)
 
 `G1inv` produces unbounded signed thrusts, so the ported controller is only
-valid at α = 1. For a fair classical baseline row at α < 1 we need an allocator
-that respects `[−α·T_max, +T_max]` per rotor. Plan: prioritised clipping
-(attitude torque before total thrust — the standard quadrotor priority) with a
-small batched QP as the reference implementation to validate it against.
+valid at α = 1. The classical baseline row at α < 1 flies an allocator that
+respects `[−α·T_max, +T_max]` per rotor: a prioritised cascade (attitude
+torque before total thrust — the standard quadrotor priority) validated
+against a small batched QP as the reference implementation (D26).
 
 ---
 
@@ -366,19 +434,41 @@ small batched QP as the reference implementation to validate it against.
 | ID | Design | Runs |
 |---|---|---|
 | **E1a** | α ∈ {0, .15, .3, .5, .75, 1} × 3 tasks × PPO × 10 seeds | 180 |
-| **E1b** | α ∈ {0, .5, 1} × 3 tasks × {PPO, SAC, TD3} × 10 seeds | 270 (90 shared with E1a) |
+| **E1b** | α ∈ {0, .5, 1} × 3 tasks × {SAC, TD3} × 10 seeds; the PPO rows are E1a's | 180 |
 | **E2** | **Matched authority** — `T_max` scaled so `T_max(1+α)` is constant; 3 α × 3 tasks × PPO × 10 seeds | 90 |
-| **E3** | **Mechanism sensitivity** — A vs B at matched envelope; 3 α × 1 task × PPO × 10 seeds × 2 | 60 |
-| **E4** | **Robustness** — eval-only on E1a policies: wind, mass error, single-rotor failure | 0 (no training) |
+| **E3** | **Mechanism sensitivity** — A vs B at matched envelope; α ∈ {.15, .5, 1} × hover × PPO × 10 seeds × 2 | 60 |
+| **E4** | **Robustness** — eval-only on saved policies: 2 m/s wind, +20% mass, single-rotor failure | 0 (no training) |
+| **E5** | **Demand sweep** — track-demand, `a_req ∈ {0.5, 1.5, 2, 3} g` × 6 α × PPO × 10 seeds; prediction `α* = (a_req/g − 1)/TWR` = {0, 0.125, 0.25, 0.5} | 240 |
+| **E6** | **Upset recovery** — hover from widened initial states, severity ∈ {57° (reference), 120°, 180°} × 6 α × 10 seeds; scored on the recovery window (recovered fraction, time to recover, altitude lost, crash) | 180 |
+| **E7** | **Impulse severity** — hover with one isotropic velocity + body-rate impulse per episode, `dv` ∈ {2, 4, 6} m/s (+ reference) × 6 α × 10 seeds; settle time, excursion and crash after the impulse stratified by its vertical direction (an upward impulse is the one a unidirectional vehicle can only oppose by free fall or inversion) | 240 |
+| **E8** | **Waypoints** — 6 α × PPO × 10 seeds; score = waypoints per 10 s episode, segment time stratified by segment elevation. Prediction: the α effect sits in the downward segments (1 g free fall at α = 0 against (1 + TWR·α) g, or ~0.4 s to invert then 4 g), shrinks with segment length, and is null if the α = 0 policy learns to invert | 60 |
 
-≈ 500 training runs, which is the entire reason for the JAX decision.
+Every PPO grid is reported at two budgets as a paired factor (D38): its
+registry budget (30 M steps per run, intercept 75 M) and a uniform 100 M.
+E2 and E3 were run at 100 M only and E1b at 3.33× its registry budgets.
+That is 2 130 training runs, which is the entire reason for the JAX
+decision: E1a's 180 runs take 38 minutes at 30 M. What each grid measured
+is in `RESULTS.md`; the reading is in `CONCLUSIONS.md`.
 
-**E2 is what defends C3** and is the ablation a reviewer is most likely to demand:
-without it, "bidirectional wins" reduces to "more total force wins."
+**E5 is the direct test of C1′:** the same task at four demand levels,
+with the knee predicted to move where the physics says it should. **E8 is
+the reactive form of the same test**: each teleport is a step change in
+the demanded acceleration at a time and in a direction the policy cannot
+anticipate, with the timescale set by the segment length — in a standard
+benchmark form (waypoint navigation) rather than a constructed reference,
+and with speed as the explicit objective, which no E1a task has. E6 is the
+practical story (recovery from a flip) and E7 the generalisation (the
+effect as a function of disturbance severity). E1a stays as the below-1 g
+reference on every plot.
 
-**E4's rotor-failure case is potentially a headline result** — reverse authority
-on the remaining rotors should aid recovery, and this is a concrete, practical
-argument for the design.
+**E2 is what tests C3** and is the ablation a reviewer is most likely to
+demand: without it, "bidirectional wins" reduces to "more total force
+wins."
+
+**E4's rotor-failure case** asks whether reverse authority on the
+remaining rotors aids recovery. It can only speak to α with policies
+trained with failures: nominal-trained ones crash with a rotor out at
+every α (`RESULTS.md`, E4).
 
 ### Metrics
 
@@ -387,9 +477,18 @@ effort `∫Σ|ω|³ dt` (energy proxy) · action smoothness `∫‖Δa‖²` · 
 rate · capture impulse (intercept) · **training** metrics for C4 (seed variance,
 time-to-threshold, IQM).
 
-Report **IQM with stratified bootstrap CIs** over ≥10 seeds (`rliable`), not
-mean ± std over 3. Evaluation uses fixed held-out seeds, deterministic policy,
-and no mid-episode reset.
+Plus, because a flat α curve cannot be read without them (D33): reverse
+usage, envelope-floor and -ceiling saturation, the deepest reversal, and a
+rotor-rate histogram, all per policy. For E5–E7, these are also reported
+*conditioned* on the reference's acceleration direction / tilt band, since
+the binding window is ~1 s of a 10 s episode and per-episode means dilute
+it tenfold.
+
+Report **IQM with stratified bootstrap CIs** over ≥10 seeds, not mean ± std
+over 3, and **paired contrasts against α = 0** (seed *j* is the same PRNGKey
+at every α, so the paired difference cancels the seed variance that
+dominates the marginal CIs). Evaluation uses fixed held-out seeds, 4096 envs
+per policy, deterministic policy, and no mid-episode reset.
 
 ---
 
@@ -436,13 +535,41 @@ faithfully first (to pass the Phase 0 gate), then consider refactoring.
 - Target hardware and measured `ct_rev` / `cq_rev` / `τ_m`, if available —
   otherwise these are swept rather than calibrated.
 - Thrust-to-weight ratio setting `ω_max` (default assumes TWR ≈ 4 →
-  `ω_max ≈ 2549 rad/s`).
+  `ω_max ≈ 2549 rad/s`). Every run is at this one ratio.
+- **The regime C1′ identifies has not been reached.** A downward demand
+  shorter than the ~0.4 s inversion time, on the task's critical path, is
+  where reverse authority should decide an outcome. E8's capture radius
+  (0.2 m makes aim-and-brake the critical path; 0.5 m, or scoring segment
+  progress, would put the transit on it) is the most direct route.
+- **Bidirectional-aware classical controller.** The geometric attitude
+  law always aligns body-z with the desired thrust and so never uses
+  reverse collective on purpose; the classical row is a unidirectional
+  controller with extra torque authority at every α. A thrust-sign choice
+  that minimises the required rotation, subject to the α envelope, is
+  needed before the classical row can show a knee.
+- **Track at long budgets.** The learning-rate anneal is relative to the
+  budget and degrades the track policies past ~30 M at every α (D38). A
+  fixed-step anneal or a KL-adaptive rate is a protocol decision to take
+  before a converged 100 M track row is claimed.
+- **E2's normalisation.** The power proxy and rotor observation should be
+  normalised by the default ceiling before a matched-authority rerun, so
+  its return and power rows become comparable across α (D38).
+- **Rotor failure.** A variant trained with failures is the only way E4's
+  rotor-out case can speak to α.
+- **Off-policy intercept at a converged budget.** TD3's +18.5 points of
+  capture at α = 1 was measured at 27 M steps, far from converged.
+- **Uprightness reward term** (`w_up = 0.25` of a 1.5 max step reward): a
+  soft version of the bias a tilt clause would impose. Policies fly at
+  80–90° through it on intercept and invert on waypoints, so it is not
+  binding; it has not been ablated.
 
 **Resolved** (were open items here):
 
+- Termination model: **no attitude clause, no ground, 20 m arena as a
+  divergence guard** (D34, §4.4).
 - Control rate: **policy at the full 100 Hz, no decimation.** With
   `τ_m = 30 ms` a reversal spans ~9 policy steps at 100 Hz but only ~4–5 at
   50 Hz; decimation would compress exactly the transient the study measures.
 - Episode horizon: **1000 steps = 10 s** at 100 Hz, all tasks.
-- Whether curriculum on initial-state scale is needed, or randomised init from
-  the start is sufficient.
+- Curriculum on initial-state scale: **none.** Randomised initial states
+  from the start train every task at every α (D21, D32).

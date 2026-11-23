@@ -8,9 +8,10 @@ Every decision below is written so a reviewer's likely objection is visible
 next to the answer. Where a claim was measured rather than reasoned, the
 measurement is cited.
 
-**Status:** All six phases are implemented and tested. The full experiment grids run on the GPU machine via `scripts/run_full_sweeps.py`. Phases 3-6 are designed
-but not yet built; decisions concerning them are recorded here so they are not
-re-litigated later.
+**Status:** All six phases are implemented and tested, and the experiment
+grids E1a–E8 have been run at two budgets (`RESULTS.md`, `CONCLUSIONS.md`).
+Decisions are numbered in the order they were taken; where a later one
+revises an earlier one, it says so.
 
 ---
 
@@ -604,6 +605,352 @@ grids are for.
 
 ---
 
+### D33. Evaluation resolution, metric set and throughput were set by measurement
+
+**Decision.** After the first full E1a grid, four things changed on the
+strength of numbers rather than plans:
+
+*Evaluation runs on 4096 envs, not 256.* The α effect that survives on E1a
+lives in crash rate, and 256 envs give a 0.4% floor: hover crash rates of
+"0.3% at α = 0 vs 0.1% at α = 1" were one env and zero envs. At 4096 envs
+they are 0.24% vs 0.22%. Evaluation is inference only (~4 s per policy
+including compile), so the cost is nil. `scripts/reeval_sweep.py` re-runs
+evaluation on a finished sweep's saved policies, keeps the original cell
+file as `.npz.bak`, and never retrains — the DESIGN's "policies persist so
+eval-only studies never retrain" clause paying off a second time.
+
+*`evaluate` reports the DESIGN §9 metric set, and settled error is RMSE.*
+The original evaluator stored return, length, crash, success, capture
+speed and a *mean* settled error. Energy `Σ|ω|³/(4ω_max³)`, action rate
+`|Δa|²`, settling time, and — the ones a flat α curve cannot be read
+without — reverse usage, envelope-floor and -ceiling saturation, the
+deepest reversal, and a rotor-rate histogram are now computed in the same
+scan from the *pre-step* state, so autoreset never leaks in. Settled error
+is RMS over the last tenth of the horizon (key `settled_pos_rmse`): the
+DESIGN said RMSE, and RMSE is the version sensitive to the unsettled tail,
+which is where an α effect would show. The classical baseline is evaluated
+by the same function (`evaluate_classical` is a `state_act_fn` wrapper),
+so the learned and classical rows can no longer drift in protocol. The
+phase-gate scripts read the same key; phase 5's track threshold, 0.35 m
+when it gated the mean, is 0.6 m on the RMSE, which every α = 1 seed of
+E1a's track cell meets (0.10–0.50 m) and a policy that does not track
+cannot.
+
+*`chunk_size` stays at 16.* CLAUDE.md predicted raising it was "the
+cheapest available throughput win". Measured on the RTX 4070 SUPER at 100
+vs 500 PPO updates (compile cancels): 5.66 / 5.12 / 5.51 M env-steps/s at
+chunk 16 / 30 / 60, peak VRAM 0.88 / 1.58 / 3.10 GiB, with an XLA
+out-of-memory retry at 60. The GPU is saturated at 16; larger chunks only
+add memory pressure. A first probe over a 0.9 s window read 22 M steps/s
+and was warm-up noise — throughput is measured over minutes, not seconds.
+E1a's 8.1 B env steps ran in 36 min (3.7 M steps/s including evaluation).
+
+*Figures beyond the headline curve are part of the pipeline.*
+`analysis/figures.py` draws training curves, time-to-threshold, per-seed
+strips, the full metric grid, paired contrasts against α = 0 (seeds are
+paired across α by construction, so the paired difference is the right
+estimator and the marginal CI is not), envelope usage, rotor-rate
+histograms and the classical comparison; `scripts/render_sweep.py` renders
+the best seed per (task, α) flying one shared episode. What these showed on
+E1a is recorded in `docs/RESULTS.md`.
+
+---
+
+### D34. No attitude termination, no ground; the arena is a divergence guard
+
+**Decision.** The 120° tilt clause is removed from termination for every
+task, no ground plane is added, and the arena radius about the target goes
+from 5 m to 20 m. Termination is now: arena exit, body rate above
+50 rad/s, non-finite state. The observation's position scale is decoupled
+from the arena (`obs.POS_SCALE = 5 m`, the old radius), so the policy input
+is unchanged by the enlargement. E1a was rerun under this model; the
+first grid's data and figures were not kept, and what it measured is
+recorded below.
+
+**Why the tilt clause had to go.** Measured on the first E1a grid's
+policies, trained with the clause (best
+seed per α, 1024 held-out envs): hover and track never approach 120° — the
+90th percentile of per-episode maximum tilt is 53–67° and occupancy above
+90° is ~0 — so the clause did nothing there. On intercept it was the
+*crash definition*: 47 of 49 terminations across α ∈ {0, 0.5, 1} were tilt
+terminations, and 0.5% of alive steps sat in the 105–120° band. A vehicle
+at 120° with reverse authority can still push up (`cos 120° = −0.5`); one
+without it cannot. The clause therefore ended episodes precisely where α
+should separate, and it did so *before* the difference could be measured.
+
+**Why no ground.** A ground plane turns altitude lost — a continuous
+quantity the reward already penalises through the position kernel — into
+a binary at a height someone chose. Without one, `evaluate` measures the
+deepest dip below the starting altitude per episode (`alt_lost_*`), and
+"would have crashed for a ground at h" is a post-hoc threshold on that
+distribution, reported for h = 1 m and 3 m and derivable for any other. E6
+(upset recovery) gets a distribution instead of a rate.
+
+**Why keep an arena at all, and why 20 m.** Not numerics — velocity is
+bounded by drag, rotor rates by the lagged clipped command, the quaternion
+is renormalised, and the rate clause plus the finiteness guard catch the
+rest; position grows only linearly. The cost of *no* arena is training
+efficiency: the coarse position kernel is 4 m wide, so beyond ~10 m the
+reward is flat and a diverged episode would run its full 1000 steps in a
+region with no gradient instead of resetting to informative states. Twenty
+metres is two seconds of free fall; a flip recovery loses three to five.
+Nothing that leaves it is a recovery in progress. DESIGN §4.4 already said
+bounds should be generous rather than task-shaped; 5 m was task-shaped.
+
+**What it changes downstream.** `crash_frac` now reads near zero on every
+task (only the rate clause and arena exit fire), so the safety metrics are
+`alt_lost_{mean,p90,max}`, `crash_at_{1m,3m}`, `excursion_max_mean` and
+`recovered_frac`. The uprightness reward term is left alone: at a quarter
+of the maximum step reward it is a soft version of the same bias, but the
+first grid's intercept policies flew at 80–90° median maximum tilt through it, so it is
+not the binding constraint. It is the next ablation if the rerun moves
+nothing on intercept.
+
+**Measured** (E1a rerun, paired per seed against the first grid).
+Hover unchanged. Track better at every α (return +124 [+39, +209] / +98
+[+26, +183] at α = 0 / 1, settled RMSE 0.36 → 0.11 m, crash 1.3% → 0.1%)
+because the 5 m arena was killing 1–1.5% of late-training episodes of a
+target that wanders ±2.4 m — the arena was task-shaped, as argued.
+Intercept crash rate fell from 4.0% / 2.8% to 0.4% / 0.5% at α = 0 / 1
+(paired −4.3 pp [−6.3, −2.6] / −2.6 pp [−3.2, −2.1]; capture +4.3 / +2.5
+pp), and the first grid's α effect — a crash contrast of −0.016
+[−0.033, −0.002] at α = 1 — vanished (+0.002 [−0.001, +0.004]). The
+classical baseline's hover crash rate, 2.1% at α = 0 falling to 0.27% by
+α = 0.5 (the phase-4 "knee ≈ 0.15"), became 0.0% at every α. Both of the
+first grid's α effects were the tilt clause. The 20 m
+arena did not slow learning: early episodes were 3× longer and both runs
+reached the same return by 20–50% of budget. The uprightness-term ablation
+is therefore *not* triggered by "nothing moved": the rerun moved intercept
+a great deal, in the direction of no α effect at all.
+
+---
+
+### D35. E5's demand is exact, isotropic, and oriented downward
+
+**Decision.** The track-demand variant (`TrackConfig.a_req`, registry
+variant `demand{X}g`) keeps the drawn sum-of-sinusoids *shape* and then
+(i) rescales each axis so its peak acceleration over the horizon equals
+`a_req` exactly, (ii) flips the vertical axis' sign when its extreme is
+upward, so the peak *downward* acceleration equals `a_req` in every
+episode, and (iii) draws frequencies from 3–6 rad/s instead of 0.3–2.
+E5 sweeps `a_req ∈ {0.5, 1.5, 2, 3} g` × 6 α × 10 seeds as its own series;
+the 0.5 g level is the series' reference and E1a's track cell is *not*
+reused, because (iii) changes the reference's character.
+
+**Why exact rather than bounded.** The prediction under test is a knee at
+`α* = (a_req/g − 1)/TWR`. With demand defined as a bound (`Σ A_k ω_k²`), the
+realised peak varies 60–100% of it with the phases, smearing the knee
+across the α grid. Exactness costs a 1024-point evaluation of the analytic
+reference at reset, inside the same jit.
+
+**Why oriented, and why that is still isotropic.** Only the downward
+direction is physically special (thrust ≥ 0 bounds downward acceleration
+at 1 g for an upright vehicle). Flipping the sign of the z reference is a
+measure-preserving transform on a sign-symmetric distribution — the *set*
+of trajectories is unchanged, each is just played with its dip down — so
+horizontal demand is identical to vertical demand in magnitude and the
+α effect can be checked for landing where the physics says (the
+`err_rms_infeasible` / `err_rms_feasible` split in `evaluate`, stratified
+by whether the reference's instantaneous downward acceleration exceeds g).
+
+**Why 3–6 rad/s.** Amplitude is `a/ω²` and speed `a/ω`: at 3 g and 2 rad/s
+that is 7 m and 15 m/s per harmonic, where linear drag (0.26–0.42 N per
+m/s) costs 0.4 g of thrust and confounds α with speed. At 3–6 rad/s the
+per-episode excursion stays under ~3 m and speed under ~10 m/s. Attitude
+bandwidth is not binding there (a 1 Hz ±70° tilt oscillation needs
+~20 rad/s² against ~450 available).
+
+**Two caveats the metrics are built to catch.** *Thrust-to-weight.* An
+upward 3 g peak with horizontal demand needs `|a + g| > 4 g`, the TWR
+ceiling, at any α: `sat_hi_frac` will read it and it is the same for
+every α, a common offset rather than a confound; the 3 g level is kept
+for the size of its downward signal, with this noted. *Flipping.* A
+unidirectional vehicle *can* exceed 1 g downward by inverting and
+thrusting down; the prediction assumes it stays upright, which the
+uprightness reward encourages but does not force. `tilt_max_mean` and
+`inverted_frac` in `evaluate` show whether any α = 0 policy took that
+route; if it did, that is a finding about what reverse authority buys
+(not having to flip), not a failed experiment.
+
+**Also in this change.** `task_env_params` no longer widens intercept's
+arena to 8 m — a pre-D34 leftover; the D34 E1a intercept cell therefore
+ran with the 8 m relative bound (episodes end at capture in ~1 s, so it
+did not bind) and every task now shares the 20 m guard.
+
+**Measured (2026-09-07; RESULTS.md, E5).** Three of this decision's
+premises failed. (i) "Attitude bandwidth is not binding at 3–6 rad/s"
+counted torque, not phase lag: with the position loop at ~2 rad/s and the
+attitude loop at ~10 rad/s behind a 30 ms rotor lag, the classical
+controller's settled error at a fixed 0.5 g goes 0.21 m → 1.9 m from the
+[1, 2] to the [4, 6] rad/s band, and PPO's 0.5 g cell settles 2–3× worse
+than E1a's track cell with 40× the arena exits. The band was a bandwidth
+test at every α. (ii) The 3 g level is beyond the envelope at any α on
+13% of steps — per-axis peaks add vectorially — not only at upward peaks.
+(iii) The flipping caveat is not a caveat but the mechanism: under D34
+the geometric controller inverts at every downward extreme by
+construction, and reverses rotors only while passing through zero thrust.
+A knee at `(a_req/g − 1)/TWR` needs a vehicle that *cannot rotate in
+time*, which makes the demand's timescale, not its magnitude, the swept
+variable. The exact-rescale machinery, the `demand{X}g` registry and the
+direction-stratified metrics stand; the band and the sinusoidal form do
+not. Superseded by the waypoints task (D36).
+
+### D36. Waypoints: a still target that teleports on capture
+
+**Decision.** A fourth task, `waypoints` (spec E8). A still target; when
+the vehicle comes within intercept's capture radius (0.2 m) the target
+teleports to the captured point plus an isotropic random vector of length
+uniform in [2, 6] m. The first target is placed the same way from the
+origin, where the vehicle spawns with intercept's 0.5 m scatter. Capture
+is a *non-terminal* event: the episode runs its 10 s horizon and the score
+is the number of captures. The reward is intercept's — proximity kernel,
+closing-speed shaping, identical actuation costs, the 200 bonus now paid
+per capture, the crash penalty on arena/rate termination — read from
+`InterceptConfig` through a shared `pursuit_reward`, so the two pursuit
+tasks cannot drift apart. The observation is intercept's (relative
+position and velocity in the base block, distance and closing speed in the
+task block); the policy sees only the current waypoint. No walls, no
+lookahead, no stop requirement.
+
+**Why this, after E5.** E5 showed the demand's *timescale*, not its
+magnitude, is what reverse authority buys under D34, and that a sinusoid
+cannot sweep it without leaving the closed loop's bandwidth. A teleport is
+a step change in the demanded acceleration at a random time in a random
+direction, with the timescale set by the segment length; it comes in a
+standard benchmark form (waypoint navigation) rather than a constructed
+reference, and speed is the explicit objective — count in a fixed horizon
+— so the incentive to use the whole envelope exists, which no E1a task
+had. Isotropic segments make up, down and level equally frequent by
+construction; the analysis stratifies segment time by segment elevation
+(unit z-component beyond ±0.5: 25% up, 50% level, 25% down) rather than
+restricting the geometry, the D35 fairness argument again.
+
+**Prediction.** Only downward acceleration differs with α: 1 g (thrust
+cut) at α = 0 against (1 + TWR·α) g, or ~0.4 s to invert and then 4 g. For
+a 4 m downward segment from rest: 0.90 s at α = 0, 0.71 s at 0.15, 0.52 s
+at 0.5, 0.40 s at 1. Expect the effect in the down bin, shrinking with
+segment length, and null if the α = 0 policy inverts — which under D34 is
+a finding, not a failure. The E1a risk stands: intercept policies captured
+at 2.2 m/s, far from the limits; if the learned policies are timid the
+curve is flat again.
+
+**Protocol changes.** `Task.step` now receives the vehicle's new state
+(`step(task_state, x, params)`) because the teleport depends on it; the
+other tasks ignore it. Teleports draw from a PRNG key carried in the task
+state and split from the reset key, so an episode is reproducible from its
+reset key alone. `Task.captured(task_state)` reports the non-terminal
+capture; the env core folds it with `success` into `info["captured"]` and
+the capture speed, PPO logs `captures_per_ep`, and `evaluate` reports
+`waypoints_mean` and `seg_time_{mean,down,level,up}` for tasks whose state
+carries a `count`. `capture_speed_mean` now averages over every capture.
+
+**Budget.** 30 M steps per run to start — captures give a per-episode
+signal far denser than intercept's one — revisited if the curves still
+rise at the end.
+
+**Measured (2026-09-07; RESULTS.md, E8).** 30 M is not enough:
+learning starts near 10 M and the capture curve is still steep at 30 M
+(1.6–2.0 per episode, seeds 0.3–4.7). At 100 M (`--steps 100000000`,
+own directory) the score is 7.5–9.1 waypoints per episode with every
+paired contrast against α = 0 covering zero, and the down-bin segment
+time is a tenth slower than the level bin at *every* α. The α > 0
+policies reverse 4–11% of rotor-steps, spend 9% more power and invert
+less, for the same count. The task works as a task (the classical PD row
+scores 3.2–3.3, the learned policies 2.5× that); what it has not done is
+put the acceleration phase on the critical path — the policies brake to
+2–3 m/s for the 0.2 m radius — and the seed spread (3.5–10 per episode)
+is the dominant variance at this budget. Capture radius and budget are
+the open knobs; the isotropic-segment design and the elevation-stratified
+metrics stand.
+
+### D37. Upset recovery and impulses as hover variants
+
+**Decision.** E6 and E7 are variants of hover, selected by registry name
+like E5's demand levels, so they share E1a's reward, observation, budget
+and evaluation, and the plain hover cell runs inside each series as its
+reference with the same seeds.
+
+*E6, `upset120` / `upset180`.* `InitBounds` widened: the attitude is a
+rotation about a random axis by an angle uniform in [0, 120°] or
+[0, 180°] (the InitBounds convention: the level bounds the body-z tilt
+without being uniform in it — at 180° about 30% of starts are past 90°
+and the median tilt is ~60°; at the 57° reference none are), body-rate
+scatter 3 or 5 rad/s per axis, velocity scatter 2 or 3 m/s.
+Nothing else changes: the uprightness kernel is the only attitude
+preference, and under D34 an inverted start is not a dead start. The
+recovery window is scored by `recovered_frac`, `settle_time_mean`,
+`alt_lost_*`, `crash_at_3m` and `crash_frac`. The capability at stake is
+torque at low collective — the classical rows' consistent small α effect
+— rather than downward force.
+
+*E7, `impulse{dv}`.* One impulse per episode: at a step drawn uniformly in
+[1, 8] s the velocity jumps by `dv` ∈ {2, 4, 6} m/s along a random unit
+vector and the body rate by `2·dv` rad/s along an independent one, in
+training and evaluation. It lives in the env core (`ImpulseConfig`,
+`EnvState.imp_*`), so it applies to any task; the default magnitude is
+zero and a no-op. The draws come from the reset key through a folded
+sub-key, which leaves every existing initial-state stream unchanged and
+makes the impulses identical across α (the paired-seed protocol extends
+to them). The policy cannot see an impulse before it lands. `evaluate`
+stratifies settle time, post-impulse excursion and crash by the velocity
+impulse's vertical bin: an upward impulse is the case a unidirectional
+vehicle can only oppose by free fall or by inverting, a downward one
+needs thrust every α has, a level one needs tilt every α has — the
+stratification is the built-in control, as in E5 and E8.
+
+**Why these two after E8.** Both demand the envelope *reactively* and
+without a precision objective in the way: E6 puts torque at low
+collective on the critical path from the first step, E7 puts a sudden
+vertical velocity that must be cancelled. Neither adds walls, targets
+placed below, or a reward term; both keep isotropy and stratify.
+
+**Measured (2026-09-08; RESULTS.md, E6/E7).** Null on every recovery
+outcome at both upset severities and all three impulse magnitudes;
+reverse usage 0.2–0.6% of rotor-steps, the α = 0 floor binding on
+0.1–0.5%. The physical signature — an upward kick recovers 0.4–0.9 s
+slower and overshoots 0.1–1.5 m more than a downward one — is present
+at every α, and the one learned direction-specific effect is an 8%
+smaller upward overshoot at α = 1 on impulse6 (CI excludes zero), the
+classical controller showing 12%. The reference hover cell reproduced
+bit-for-bit across the two sweeps. The variants, the impulse model and
+the direction-stratified metrics stand; 30 M is short for impulse6.
+
+### D38. The 100 M pass: budget robustness, and two protocol findings
+
+**Decision.** Every experiment is reported at two budgets — its original
+(30 M for PPO cells, intercept 75 M) and a uniform 100 M per run — with
+the 100 M runs in their own `<name>_100m` directories and the same seeds,
+so budget is a paired factor rather than a replacement. `SweepSpec.timesteps`
+(uniform) and `--steps` / `--scale` on the runner implement it;
+`scripts/queue_100m.sh` is the queue that ran it (with per-stage retry
+and cell-level resume, both of which were needed: three ptxas segfaults
+and one machine reboot).
+
+**Measured (2026-09-09; RESULTS.md, "The 100 M budget pass").** The α
+null holds at both budgets everywhere it held at one; E7's
+upward-overshoot effect becomes monotone with tight CIs (−19 % at
+4 m/s); E5's levels were learning slowly rather than stuck; E6 and E7
+improve; hover and intercept converge. **Track degrades at 100 M at every
+α** — return peaks at ~25 % of the budget and falls 12–18 % — because the
+learning-rate anneal is relative to the total budget, so a longer run
+holds a high rate long after convergence. Longer training is therefore
+not a free robustness check under this configuration; the two budgets
+are presented as two budgets. A fix (anneal on a fixed step count, or a
+KL-adaptive rate) is a training-protocol decision not taken here.
+
+**Protocol finding: E2's normalisation.** The reward's power proxy
+`Σ|ω|³ / (4 ω_max³)` and the observation's rotor block `ω / ω_max` are
+normalised by the per-rotor ceiling, which the matched-authority
+protocol changes with α (`ω_max(α = 0) = √2 ω_max`). The E2 hover return
+contrast of −8.9 at α = 1 is entirely the cost term's scale (proxy ratio
+2.83 = (√2)³); settled error and crash do not separate. E2's outcome
+rows (capture speed, time to capture, error, crash) are valid; its return
+and power rows are not comparable across α, and a matched-authority
+rerun should normalise both by the default ceiling. Recorded, not fixed,
+so the run on disk stays what it is.
+
+---
+
 ## Part II — What the stack tests over
 
 ### The factor space
@@ -612,13 +959,18 @@ grids are for.
 |---|---|---|
 | **α** (reverse fraction) | 0, 0.15, 0.3, 0.5, 0.75, 1.0 | independent variable |
 | **Mechanism** | blade, rate | robustness of the α result (C5) |
-| **Task** | hover, track, intercept | task-dependence of the benefit (C2) |
+| **Task** | hover, track, intercept, waypoints | task-dependence of the benefit (C2) |
+| **Demand variant** | track-demand `{0.5, 1.5, 2, 3} g`; upset `{120°, 180°}`; impulse `{2, 4, 6} m/s` | puts each capability outside the α = 0 feasible set on the critical path (C1′) |
 | **Algorithm** | PPO, SAC, TD3 | that the effect is not algorithm-specific |
-| **Seed** | ≥ 10 per cell | statistical power; training stability (C4) |
+| **Seed** | 10 per cell | statistical power; training stability (C4) |
+| **Budget** | 30 M (intercept 75 M), 100 M | that the reading is not a convergence artifact (D38) |
 | **Authority matching** | free, matched | separates sign flexibility from raw force (C3) |
 | **`Ip`** | 0, > 0 | whether gyroscopic coupling changes the picture |
 | **`α_Q`** | = α, decoupled | whether yaw authority drives the result |
 | **Perturbation** (eval only) | wind, mass error, rotor failure | robustness transfer |
+
+`Ip` and `α_Q` are implemented, tested and configurable but have not been
+swept; every run uses `Ip = 0` and `α_Q = α`.
 
 ### What is deliberately held constant
 
@@ -632,7 +984,8 @@ the comparison:
   condition stream;
 - the evaluation protocol: held-out seeds, deterministic policy, no mid-episode
   reset;
-- forward thrust authority — only the reverse half of the envelope varies.
+- forward thrust authority — only the reverse half of the envelope varies
+  (E2 is the deliberate exception: it holds the total span constant).
 
 ### What is measured
 
@@ -647,27 +1000,34 @@ Beyond episode return:
 | task success rate | C1, C2 |
 | capture impulse (intercept) | task-specific outcome quality |
 | seed variance, time-to-threshold, IQM | C4 — training dynamics |
+| reverse usage, floor and ceiling saturation, deepest reversal, rotor-rate histogram | reading a flat α curve: is the envelope engaged? (D33) |
+| altitude lost, crash-at-h, excursion, recovered fraction | safety without a tilt clause or a ground (D34) |
+| error, settle time and segment time stratified by direction | whether an effect sits where the physics puts it (D35–D37) |
 
-Reported as **IQM with stratified bootstrap confidence intervals** over ≥ 10
-seeds, not mean ± std over 3.
+Reported as **IQM with stratified bootstrap confidence intervals** over 10
+seeds, not mean ± std over 3, and as **paired contrasts against α = 0** (seed
+*j* is the same PRNGKey at every α).
 
 ### The experiments
 
-`E1a` sweeps α with PPO across all tasks. `E1b` adds the algorithm axis at
-three α levels. `E2` is the matched-authority ablation — the one a reviewer is
-most likely to demand, because without it "bidirectional wins" reduces to "more
-total force wins". `E3` is the mechanism sensitivity study. `E4` is eval-only
-robustness on already-trained policies, and its **single-rotor-failure case may
-be the most practically compelling result in the paper**: reverse authority on
-the surviving rotors should aid recovery, which is a concrete engineering
-argument rather than a benchmark number. Full design in `DESIGN.md` §9.
+`E1a` sweeps α with PPO across hover, track and intercept. `E1b` adds SAC
+and TD3 at three α levels. `E2` is the matched-authority ablation — the one
+a reviewer is most likely to demand, because without it "bidirectional
+wins" reduces to "more total force wins". `E3` is the mechanism sensitivity
+study. `E4` is eval-only robustness on already-trained policies (wind, mass
+error, a rotor out). `E5` sweeps the downward acceleration demand on track,
+`E6` the severity of the initial upset on hover, `E7` the size of a
+mid-episode impulse, and `E8` is waypoint navigation with speed as the
+explicit objective. Full design in `DESIGN.md` §9; what they measured in
+`RESULTS.md`.
 
 ---
 
 ## Part III — What the test suite actually pins
 
-199 tests, all passing. They are grouped by what would break if the property
-failed, not by module.
+220 tests, all passing: 209 fast correctness checks and 11 marked `slow`
+that train a policy or run a long rollout. They are grouped by what would
+break if the property failed, not by module.
 
 **Port correctness** (`test_quaternion.py`, `test_port_dynamics.py`) — the JAX
 dynamics reproduce the reference numpy environment. Three levels so a failure
@@ -737,8 +1097,23 @@ and the correct reported capture speed, while a miss fails ordinarily;
 closing-speed shaping rewards approach over flight; the intercept vehicle
 spawns near the origin with no episode born captured or born out of bounds;
 the target flies an exact straight line; intercept's actuation costs equal
-the default reward's (the D10 fairness controls extend to all tasks); and
-batched random rollouts stay clean on both tasks at α ∈ {0, 1}.
+the default reward's (the D10 fairness controls extend to all tasks);
+batched random rollouts stay clean at α ∈ {0, 1}; the track-demand
+variant's peak acceleration is exact and downward, and at zero demand it is
+the plain track reference; variant names round-trip through the cell key;
+the first waypoint segment is isotropic from the origin, a waypoint capture
+teleports the target without terminating, teleports are reproducible from
+the reset key, and the waypoints reward is intercept's with a still target;
+and `evaluate` reports the demand split, the waypoint count and the
+segment-time split only for the tasks that have them.
+
+**Upset and impulse variants** (`test_upset_impulse.py`) — the upset
+variants widen only the initial state, the 180° level reaches inversion
+with no episode born dead; a zero impulse is a no-op that leaves every
+existing initial-state stream unchanged; an impulse lands exactly once with
+the configured magnitude, and its draws are reproducible, isotropic and
+identical across α; and `evaluate` stratifies recovery by the impulse's
+vertical direction.
 
 **Off-policy machinery** (`test_offpolicy.py`) — the replay buffer inserts
 and wraps circularly and samples only valid rows; the stored terminated flag
@@ -758,8 +1133,10 @@ contract; a real micro-sweep (including a matched-authority cell and a
 non-divisible chunk size) runs end to end through training, evaluation,
 storage, policy persistence and reload, summary, and figure; training seed
 keys are shared across α (the paired-seed protocol); perturbations change
-exactly what they claim; the rotor-out mask zeroes exactly one rotor; and
-the specs match the design document.
+exactly what they claim; the rotor-out mask zeroes exactly one rotor;
+perturbed evaluation is reproducible across processes; a uniform `--steps`
+budget overrides the per-task scale; a resumed sweep skips finished cells
+without retraining them; and the specs match the design document.
 
 **Measured behaviour** — the corrected transient direction (D5), the
 `α^(−3/2)` power relation, and the two reward/optimization failure modes
@@ -779,6 +1156,27 @@ design document and the code cannot drift apart again.
   but it has not been tested.
 - **No contact.** Intercept ends at a proximity threshold. Landing, perching
   and ground effect are outside the current model.
-- **The classical baseline is incomplete** until the constrained allocator
-  lands (D16). Until then there is no fair classical row at α < 1.
+- **The classical baseline is not bidirectional-aware.** The geometric
+  attitude law always aligns body-z with the desired thrust and never uses
+  reverse collective on purpose, so every classical row is a unidirectional
+  controller with extra torque authority (D26, D27; `RESULTS.md`, E5).
+- **One thrust-to-weight ratio.** Every run is at TWR 4, except E2's
+  matched-authority vehicles; the conclusions are not claims about other
+  ratios.
+- **The learning-rate anneal is relative to the budget**, so a longer run
+  is a different schedule, not only more of the same one; track degrades at
+  100 M because of it (D38).
+- **E2's return and power rows are not comparable across α**: the power
+  proxy and rotor observation are normalised by a ceiling the
+  matched-authority protocol changes (D38). Its outcome rows are.
+- **GPU runs are not bit-reproducible across processes.** The same
+  program and key reproduce bit for bit on CPU across processes, and on
+  GPU within one process (the hover reference cell is identical in E1a, E6
+  and E7 at 100 M). Two GPU processes do not agree: a 2 M-step hover run
+  already differs, and one 30 M track run from one key settled at 0.37 m
+  and then at 0.15 m. A rerun therefore reproduces the grids
+  statistically — which is what ten seeds and bootstrap CIs are for — not
+  digit for digit. `XLA_FLAGS=--xla_gpu_deterministic_ops=true` restores
+  bit-reproducibility on the 2 M-step probe; its throughput cost at sweep
+  scale has not been measured and no run on disk used it.
 - **Sim only.** No hardware validation is planned within this work.
