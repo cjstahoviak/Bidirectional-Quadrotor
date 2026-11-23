@@ -46,7 +46,8 @@ from ..dynamics.actuators import hover_action
 from ..dynamics.params import hover_omega
 from .registry import default_timesteps, make_algo, make_env, make_env_params
 
-__all__ = ["Cell", "SweepSpec", "run_sweep", "cell_key", "load_policies"]
+__all__ = ["Cell", "SweepSpec", "run_sweep", "cell_key", "parse_cell_key",
+           "cell_timesteps", "load_policies"]
 
 
 @dataclasses.dataclass(frozen=True)
@@ -55,6 +56,7 @@ class Cell:
     algo: str
     mechanism: str = "blade"
     matched_authority: bool = False
+    variant: str = ""  # registry task variant, e.g. "demand2g" (E5)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -64,16 +66,35 @@ class SweepSpec:
     alphas: tuple[float, ...]
     n_seeds: int
     scale: float = 1.0  # multiplies the registry's default budgets
+    timesteps: int | None = None  # uniform budget for every cell; overrides scale
     seed0: int = 0
-    eval_envs: int = 256
+    eval_envs: int = 4096  # crash rates need the resolution (1/256 is too coarse)
     chunk_size: int = 16  # (alpha, seed) pairs per compiled vmap call
     save_policies: bool = True  # needed for E4 (eval-only robustness)
+    hist_bins: int = 40  # rotor-rate histogram per policy; 0 disables
     algo_overrides: dict = dataclasses.field(default_factory=dict)
 
 
 def cell_key(cell: Cell) -> str:
     tag = "matched" if cell.matched_authority else "free"
-    return f"{cell.task}__{cell.algo}__{cell.mechanism}__{tag}"
+    key = f"{cell.task}__{cell.algo}__{cell.mechanism}__{tag}"
+    return f"{key}__{cell.variant}" if cell.variant else key
+
+
+def parse_cell_key(stem: str) -> dict:
+    """Inverse of :func:`cell_key` for a results file stem."""
+    parts = stem.split("__")
+    task, algo, mech, tag = parts[:4]
+    return dict(task=task, algo=algo, mechanism=mech, authority=tag,
+                variant=parts[4] if len(parts) > 4 else "")
+
+
+def cell_timesteps(spec: SweepSpec, cell: Cell) -> int:
+    """Training budget of one cell: the spec's uniform ``timesteps`` if set,
+    else the registry default for (task, algo) times ``spec.scale``."""
+    if spec.timesteps is not None:
+        return max(1, int(spec.timesteps))
+    return max(1, int(default_timesteps(cell.task, cell.algo) * spec.scale))
 
 
 def _git_rev() -> str:
@@ -103,7 +124,8 @@ def _run_group(
     """
     env = make_env(cell.task)
     base = make_env_params(
-        cell.task, alphas[0], cell.mechanism, cell.matched_authority
+        cell.task, alphas[0], cell.mechanism, cell.matched_authority,
+        cell.variant,
     )
     # Python floats, converted OUTSIDE any trace: inside jit even a concrete
     # closure array yields tracers when iterated, and the network's static
@@ -158,23 +180,40 @@ def _run_group(
     eval_rows: list[dict] = []
     for i, (a, s) in enumerate(pairs):
         p_i = make_env_params(
-            cell.task, float(a), cell.mechanism, cell.matched_authority
+            cell.task, float(a), cell.mechanism, cell.matched_authority,
+            cell.variant,
         )
         params_i = jax.tree.map(lambda x: x[i], policy_params)
         ev = evaluate(
             env, p_i, None, params_i,
             jax.random.PRNGKey(100_000 + int(s)),  # held-out, shared across alpha
             num_envs=spec.eval_envs, act_fn=bundle.act,
+            hist_bins=spec.hist_bins,
         )
         eval_rows.append(ev)
     evals = {k: np.asarray([r[k] for r in eval_rows]) for k in eval_rows[0]}
     return pairs, metrics, evals, policy_host
 
 
-def run_sweep(spec: SweepSpec, out_dir: str | pathlib.Path) -> pathlib.Path:
+def run_sweep(
+    spec: SweepSpec, out_dir: str | pathlib.Path, resume: bool = True
+) -> pathlib.Path:
+    """Train and evaluate every cell of ``spec`` into ``<out_dir>/<name>/``.
+
+    With ``resume`` (the default) a cell whose ``.npz`` (and policies, when
+    saved) already exist is skipped and its manifest entry carried over, so
+    a crashed sweep is rerun from the first unfinished cell rather than
+    from scratch.
+    """
     out = pathlib.Path(out_dir) / spec.name
     out.mkdir(parents=True, exist_ok=True)
 
+    previous = {}
+    if resume and (out / "manifest.json").exists():
+        try:
+            previous = json.loads((out / "manifest.json").read_text()).get("cells", {})
+        except (OSError, ValueError):
+            previous = {}
     manifest = {
         "spec": dataclasses.asdict(spec),
         "git_rev": _git_rev(),
@@ -184,9 +223,20 @@ def run_sweep(spec: SweepSpec, out_dir: str | pathlib.Path) -> pathlib.Path:
 
     for cell in spec.cells:
         t0 = time.perf_counter()
-        timesteps = max(
-            1, int(default_timesteps(cell.task, cell.algo) * spec.scale)
+        timesteps = cell_timesteps(spec, cell)
+        key = cell_key(cell)
+        n_a, n_s = len(spec.alphas), spec.n_seeds
+        done = (out / f"{key}.npz").exists() and (
+            not spec.save_policies or (out / f"{key}_policies.msgpack").exists()
         )
+        if resume and done:
+            manifest["cells"][key] = dict(
+                previous.get(key, {"timesteps": timesteps,
+                                   "env_steps_total": timesteps * n_a * n_s}),
+                resumed=True,
+            )
+            print(f"[{spec.name}] {key}: found on disk, skipped (resume)")
+            continue
 
         if cell.matched_authority:
             # one compile per alpha; the hover bias is static per config
@@ -212,18 +262,20 @@ def run_sweep(spec: SweepSpec, out_dir: str | pathlib.Path) -> pathlib.Path:
                 spec, cell, list(spec.alphas), False, timesteps
             )
 
-        n_a, n_s = len(spec.alphas), spec.n_seeds
-        key = cell_key(cell)
         wall = time.perf_counter() - t0
         np.savez_compressed(
             out / f"{key}.npz",
             alphas=np.asarray(spec.alphas),
             seeds=np.arange(spec.n_seeds) + spec.seed0,
             timesteps=timesteps,
+            eval_envs=spec.eval_envs,
             **{
                 f"train_{k}": v.reshape(n_a, n_s, -1) for k, v in metrics.items()
             },
-            **{f"eval_{k}": v.reshape(n_a, n_s) for k, v in evals.items()},
+            **{
+                f"eval_{k}": v.reshape(n_a, n_s, *v.shape[1:])
+                for k, v in evals.items()
+            },
         )
         if spec.save_policies:
             # msgpack via flax: restores to plain nested dicts, no template
@@ -239,8 +291,9 @@ def run_sweep(spec: SweepSpec, out_dir: str | pathlib.Path) -> pathlib.Path:
         }
         print(
             f"[{spec.name}] {key}: {n_a} alphas x {n_s} seeds x "
-            f"{timesteps:,} steps in {wall:.0f}s"
+            f"{timesteps:,} steps in {wall:.0f}s", flush=True,
         )
+        (out / "manifest.json").write_text(json.dumps(manifest, indent=2))
 
     manifest["finished"] = time.strftime("%Y-%m-%dT%H:%M:%S")
     (out / "manifest.json").write_text(json.dumps(manifest, indent=2))

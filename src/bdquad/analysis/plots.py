@@ -14,7 +14,7 @@ BLUE, ORANGE, AQUA = "#2a78d6", "#eb6834", "#1baf7a"
 INK, INK2 = "#0b0b0b", "#52514e"
 SERIES = {"ppo": BLUE, "sac": ORANGE, "td3": AQUA}
 
-__all__ = ["alpha_curves", "STYLE"]
+__all__ = ["alpha_curves", "STYLE", "HEADLINE", "TASK_ORDER"]
 
 STYLE = {
     "axes.edgecolor": INK2, "axes.labelcolor": INK, "text.color": INK,
@@ -30,7 +30,9 @@ HEADLINE = {
     "hover": ("return_iqm", "IQM return"),
     "track": ("return_iqm", "IQM return"),
     "intercept": ("success_frac", "capture rate"),
+    "waypoints": ("waypoints_mean", "waypoints per episode"),
 }
+TASK_ORDER = ("hover", "track", "intercept", "waypoints")
 
 
 def alpha_curves(
@@ -49,9 +51,7 @@ def alpha_curves(
     plt.rcParams.update(STYLE)
     metric_by_task = metric_by_task or HEADLINE
 
-    tasks = sorted(
-        {r["task"] for r in rows}, key=["hover", "track", "intercept"].index
-    )
+    tasks = sorted({r["task"] for r in rows}, key=TASK_ORDER.index)
     fig, axes = plt.subplots(
         1, len(tasks), figsize=(5.0 * len(tasks), 4.0), squeeze=False
     )

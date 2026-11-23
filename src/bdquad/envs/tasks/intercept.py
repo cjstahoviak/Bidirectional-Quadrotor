@@ -33,7 +33,7 @@ from jax import Array
 from ...dynamics.rigidbody import P, V, WR
 from ..types import EnvParams, Task
 
-__all__ = ["InterceptTaskState", "INTERCEPT"]
+__all__ = ["InterceptTaskState", "INTERCEPT", "pursuit_obs", "pursuit_reward"]
 
 
 @struct.dataclass
@@ -58,11 +58,14 @@ def _reset(key: Array, params: EnvParams) -> InterceptTaskState:
     )
 
 
-def _step(ts: InterceptTaskState, params: EnvParams) -> InterceptTaskState:
+def _step(ts: InterceptTaskState, x: Array, params: EnvParams) -> InterceptTaskState:
+    del x
     return ts.replace(target_pos=ts.target_pos + ts.target_vel * params.dt)
 
 
-def _obs(ts: InterceptTaskState, x: Array) -> Array:
+def pursuit_obs(ts, x: Array) -> Array:
+    """Task block shared by the pursuit tasks (intercept, waypoints):
+    distance and closing speed to the target, static scales."""
     ep = ts.target_pos - x[P]
     ev = ts.target_vel - x[V]
     dist = jnp.linalg.norm(ep)
@@ -76,7 +79,10 @@ def _success(ts: InterceptTaskState, x: Array, params: EnvParams) -> Array:
     return jnp.linalg.norm(ts.target_pos - x[P]) < params.intercept.r_capture
 
 
-def _reward(x, action, prev_action, ts, term_fail, success, params) -> Array:
+def pursuit_reward(x, action, prev_action, ts, crash, captured, params) -> Array:
+    """Intercept's reward with the two events made explicit: ``crash``
+    draws the penalty, ``captured`` the bonus. Waypoints shares it (D36) so
+    the pursuit tasks price actuation identically and cannot drift apart."""
     cfg = params.intercept
     w = params.reward
     ep = ts.target_pos - x[P]
@@ -93,8 +99,14 @@ def _reward(x, action, prev_action, ts, term_fail, success, params) -> Array:
         - w.action * jnp.dot(action, action)
         - w.action_rate * jnp.dot(da, da)
         - w.power * power
-        + jnp.where(success, cfg.capture_bonus, 0.0)
-        + jnp.where(term_fail & ~success, -w.crash, 0.0)
+        + jnp.where(captured, cfg.capture_bonus, 0.0)
+        + jnp.where(crash, -w.crash, 0.0)
+    )
+
+
+def _reward(x, action, prev_action, ts, term_fail, success, params) -> Array:
+    return pursuit_reward(
+        x, action, prev_action, ts, term_fail & ~success, success, params
     )
 
 
@@ -106,7 +118,7 @@ INTERCEPT = Task(
     name="intercept",
     reset=_reset,
     step=_step,
-    obs=_obs,
+    obs=pursuit_obs,
     obs_dim=2,
     success=_success,
     reward=_reward,

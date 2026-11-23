@@ -133,6 +133,10 @@ def test_actors_initialise_at_the_hover_action(kind):
 
 def _tiny(kind):
     p, bias = _bias()
+    # The run is 30 steps per env. With no attitude termination (D34) no
+    # episode ends that early on its own, so the horizon is shortened to make
+    # episodes truncate inside the run and populate the episode statistics.
+    p = p.replace(horizon=10)
     kw = dict(total_timesteps=64 * 30, num_envs=64, buffer_size=8_000,
               learning_starts=640, updates_per_step=2, batch_size=128)
     if kind == "sac":
@@ -151,6 +155,7 @@ def test_train_runs_jitted_finite_and_deterministic(kind):
     for k, v in out1["metrics"].items():
         assert v.shape == (cfg.num_iters,)
         assert bool(jnp.isfinite(v).all()), f"non-finite {k}"
+    assert float(out1["metrics"]["n_episodes"].sum()) > 0  # not vacuous
     assert jnp.array_equal(out1["metrics"]["ep_return"],
                            out2["metrics"]["ep_return"])
 
@@ -161,5 +166,6 @@ def test_train_vmaps_over_seeds(kind):
     (train, _), cfg = _tiny(kind)
     out = jax.jit(jax.vmap(train))(jax.random.split(jax.random.PRNGKey(4), 2))
     assert out["metrics"]["ep_return"].shape == (2, cfg.num_iters)
+    assert float(out["metrics"]["n_episodes"].sum()) > 0  # not vacuous
     assert not jnp.array_equal(out["metrics"]["ep_return"][0],
                                out["metrics"]["ep_return"][1])

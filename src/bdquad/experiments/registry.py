@@ -17,6 +17,8 @@ algorithm family.
 from __future__ import annotations
 
 import dataclasses
+import math
+import re
 from typing import Any, Callable
 
 import jax.numpy as jnp
@@ -32,12 +34,15 @@ from ..algos import (
     td3_act,
 )
 from ..dynamics.params import alpha_config
-from ..envs import HOVER, INTERCEPT, TRACK, QuadEnv, task_env_params
+from ..envs import HOVER, INTERCEPT, TRACK, WAYPOINTS, QuadEnv, task_env_params
 
 __all__ = ["TASKS", "ALGOS", "default_timesteps", "make_env",
-           "make_env_params", "make_algo", "matched_authority_omega_max"]
+           "make_env_params", "make_algo", "matched_authority_omega_max",
+           "apply_variant", "demand_of", "upset_of", "impulse_of",
+           "UPSET_LEVELS", "IMPULSE_RATE_PER_DV"]
 
-TASKS = {"hover": HOVER, "track": TRACK, "intercept": INTERCEPT}
+TASKS = {"hover": HOVER, "track": TRACK, "intercept": INTERCEPT,
+         "waypoints": WAYPOINTS}
 ALGOS = ("ppo", "sac", "td3")
 
 #: Budgets that reached the phase 3/5 gates (PPO) or a competent policy
@@ -53,6 +58,11 @@ _DEFAULT_TIMESTEPS = {
     ("hover", "td3"): 2_000_000,
     ("track", "td3"): 4_000_000,
     ("intercept", "td3"): 8_000_000,
+    # waypoints (D36): captures give a per-episode signal far denser than
+    # intercept's one; 30M to start, revisit if the curves still rise
+    ("waypoints", "ppo"): 30_000_000,
+    ("waypoints", "sac"): 8_000_000,
+    ("waypoints", "td3"): 8_000_000,
 }
 
 
@@ -73,11 +83,70 @@ def matched_authority_omega_max(alpha: float, base_act) -> float:
     return float(jnp.sqrt(t_max / base_act.ct_fwd))
 
 
+#: Task variants by name. ``demand{X}g`` is E5's track-demand variant: peak
+#: reference acceleration X g on every axis (DESIGN section 7), with the
+#: frequency range raised to 3-6 rad/s so amplitudes stay under ~3 m and
+#: speeds under ~10 m/s at 3 g (amplitude = a/omega^2, speed = a/omega).
+_DEMAND = re.compile(r"demand(\d+(?:\.\d+)?)g")
+DEMAND_OMEGA = (3.0, 6.0)
+
+
+def demand_of(variant: str) -> float | None:
+    """Demand level in g for a ``demand{X}g`` variant, else ``None``."""
+    m = _DEMAND.fullmatch(variant or "")
+    return float(m.group(1)) if m else None
+
+
+#: ``upset{deg}``: E6's initial-state severity (D37). Tilt is uniform in
+#: [0, max_tilt] as everywhere else (InitBounds), so the level is the
+#: worst case; body-rate and velocity scatter widen with it. The plain
+#: hover cell (57 degrees, 1 rad/s, 0.5 m/s) is the series' reference.
+UPSET_LEVELS = {
+    "upset120": dict(max_tilt=math.radians(120.0), rate_scale=3.0, vel_scale=2.0),
+    "upset180": dict(max_tilt=math.pi, rate_scale=5.0, vel_scale=3.0),
+}
+
+#: ``impulse{dv}``: E7's impulse severity (D37), ``dv`` in m/s; the body-rate
+#: impulse is ``IMPULSE_RATE_PER_DV * dv`` rad/s, so one number is the axis.
+_IMPULSE = re.compile(r"impulse(\d+(?:\.\d+)?)")
+IMPULSE_RATE_PER_DV = 2.0
+
+
+def upset_of(variant: str) -> dict | None:
+    return UPSET_LEVELS.get(variant or "")
+
+
+def impulse_of(variant: str) -> float | None:
+    """Velocity impulse [m/s] for an ``impulse{dv}`` variant, else ``None``."""
+    m = _IMPULSE.fullmatch(variant or "")
+    return float(m.group(1)) if m else None
+
+
+def apply_variant(p, variant: str):
+    if not variant:
+        return p
+    g = demand_of(variant)
+    if g is not None:
+        return p.replace(track=p.track.replace(
+            a_req=g * abs(float(p.body.gravity)),
+            omega_min=DEMAND_OMEGA[0], omega_max=DEMAND_OMEGA[1],
+        ))
+    upset = upset_of(variant)
+    if upset is not None:
+        return p.replace(init=p.init.replace(**upset))
+    dv = impulse_of(variant)
+    if dv is not None:
+        return p.replace(impulse=p.impulse.replace(
+            dv=dv, domega=IMPULSE_RATE_PER_DV * dv))
+    raise ValueError(f"unknown task variant {variant!r}")
+
+
 def make_env_params(
     task: str,
     alpha: float,
     mechanism: str = "blade",
     matched_authority: bool = False,
+    variant: str = "",
 ):
     p = task_env_params(task, alpha=alpha, mechanism=mechanism)
     if matched_authority:
@@ -86,7 +155,7 @@ def make_env_params(
                 omega_max=matched_authority_omega_max(alpha, p.act)
             )
         )
-    return p
+    return apply_variant(p, variant)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -131,6 +200,9 @@ def make_algo(
                 "ep_len": m["ep_len"],
                 "success_frac": m["success_frac"]
                 if "success_frac" in m
+                else jnp.zeros_like(m["ep_return"]),
+                "captures_per_ep": m["captures_per_ep"]
+                if "captures_per_ep" in m
                 else jnp.zeros_like(m["ep_return"]),
                 "n_episodes": m["n_episodes"],
             },

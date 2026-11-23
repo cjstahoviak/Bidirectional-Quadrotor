@@ -7,7 +7,7 @@ What is pinned here, and why it matters for the study:
 * **termination distinct from truncation** (D13), with the pre-reset
   observation exposed for value bootstrapping;
 * a non-finite state cannot poison a batch;
-* the initial-state distribution respects both the tilt termination bound and
+* the initial-state distribution respects the init tilt bound and
   the per-alpha rotor envelope, so no episode is born dead and no alpha
   configuration starts outside its own physics;
 * observations are relative to the target and identical across alpha at the
@@ -82,14 +82,14 @@ def test_reset_prev_action_is_the_hover_action():
 
 @pytest.mark.parametrize("alpha", [0.0, 0.3, 1.0])
 def test_reset_respects_tilt_bound_and_rotor_envelope(alpha):
-    """No episode may be born dead, at any alpha."""
+    """No episode may be born dead, at any alpha. (There is no attitude
+    termination since D34; the init tilt bound is a task parameter.)"""
     params = default_env_params(alpha=alpha)
     keys = jax.random.split(jax.random.PRNGKey(1), 512)
     _, states = jax.vmap(ENV.reset, (0, None))(keys, params)
 
     cos_tilt = quat.q2R(states.x[:, Q])[:, 2, 2]
     assert float(cos_tilt.min()) >= np.cos(params.init.max_tilt) - 1e-9
-    assert float(cos_tilt.min()) > params.term.cos_tilt  # inside termination
 
     lo, hi = omega_limits(params.act)
     assert (states.x[:, WR] >= lo - 1e-9).all()
@@ -123,6 +123,8 @@ def test_stable_hover_truncates_at_exactly_the_horizon():
 
 
 def test_aggressive_roll_terminates_before_the_horizon():
+    """With no attitude clause (D34) the only thing that can end a
+    max-torque roll is the body-rate bound; it must still fire."""
     params = equilibrium_params()
     a_flip = jnp.array([1.0, -1.0, -1.0, 1.0])  # max roll torque
     r, done, term, trunc, t_after = rollout(params, lambda o, i: a_flip, 200)
@@ -255,8 +257,12 @@ def test_observation_is_identical_across_alpha_at_the_same_state():
 
 @pytest.mark.parametrize("alpha,mech", [(0.0, "blade"), (0.5, "rate"), (1.0, "blade")])
 def test_batched_random_rollout_is_clean(alpha, mech):
-    """Scaled-down version of the Phase 2 gate (full size in scripts/)."""
-    n_envs, n_steps = 256, 200
+    """Scaled-down version of the Phase 2 gate (full size in scripts/).
+
+    Runs a full horizon: with no attitude clause and a 20 m arena (D34) a
+    random policy needs several seconds to leave the arena, and the horizon
+    also exercises truncation."""
+    n_envs, n_steps = 256, int(default_env_params().horizon)
     params = default_env_params(alpha=alpha, mechanism=mech)
     keys = jax.random.split(jax.random.PRNGKey(0), n_envs)
     obs, state = jax.vmap(ENV.reset, (0, None))(keys, params)
@@ -269,9 +275,12 @@ def test_batched_random_rollout_is_clean(alpha, mech):
             jax.random.split(ks, n_envs), state, a, params
         )
         ok = jnp.isfinite(obs).all() & jnp.isfinite(r).all()
-        return (key, state), (r, done, state.t, ok, state.x[:, WR].min())
+        return (key, state), (
+            r, done, info["terminated"], info["truncated"], state.t, ok,
+            state.x[:, WR].min(),
+        )
 
-    (_, state), (r, done, t_after, ok, wr_min) = jax.lax.scan(
+    (_, state), (r, done, term, trunc, t_after, ok, wr_min) = jax.lax.scan(
         step, (jax.random.PRNGKey(1), state), None, length=n_steps
     )
 
@@ -281,6 +290,9 @@ def test_batched_random_rollout_is_clean(alpha, mech):
     # per-env clocks: every done is followed by t == 0 for that env
     assert int(t_after[done].max(initial=0)) == 0
     # and clocks advance independently where not done
-    assert bool(done.any()), "random policy should crash some envs"
+    assert bool(term.any()), "random policy should leave the arena somewhere"
+    # (no env survives 1000 random steps inside the arena, so truncation is
+    # pinned by test_stable_hover_truncates_at_exactly_the_horizon instead)
+    assert not bool((term & trunc).any()), "flags must be exclusive"
     if alpha == 0.0:
         assert float(wr_min.min()) >= -1e-9, "alpha=0 must never spin backwards"

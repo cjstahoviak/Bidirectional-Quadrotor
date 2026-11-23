@@ -10,8 +10,10 @@ Design notes (DESIGN.md section 4.3, DECISIONS.md D12):
 * Normalisation is **static** -- fixed characteristic scales, not running
   statistics. Running statistics would differ across alpha configurations and
   become a confound in the very comparison the study makes; fixed scales are
-  identical across alpha by construction. The scales used (position bound,
-  rate bound, omega_max) are all alpha-independent.
+  identical across alpha by construction. The scales used (``POS_SCALE``,
+  ``VEL_SCALE``, the rate bound, omega_max) are all alpha-independent.
+  ``POS_SCALE`` is deliberately *not* the arena radius (D34): the arena is a
+  divergence guard and may change without altering what the policy sees.
 """
 
 from __future__ import annotations
@@ -23,13 +25,16 @@ from ..dynamics import quaternion as quat
 from ..dynamics.rigidbody import P, Q, V, WB, WR
 from .types import EnvParams
 
-__all__ = ["BASE_OBS_DIM", "observe"]
+__all__ = ["BASE_OBS_DIM", "POS_SCALE", "VEL_SCALE", "observe"]
 
 #: pos err (3) + vel err (3) + R (9) + body rates (3) + rotor rates (4) + prev action (4)
 BASE_OBS_DIM = 26
 
-# Characteristic velocity for normalisation [m/s]. Fixed, not tuned per run.
-_VEL_SCALE = 10.0
+# Characteristic position-error and velocity scales for normalisation.
+# Fixed, not tuned per run; POS_SCALE equals the pre-D34 arena radius so the
+# policy input is unchanged by the arena enlargement.
+POS_SCALE = 5.0  # m
+VEL_SCALE = 10.0  # m/s
 
 
 def observe(x: Array, prev_action: Array, task_state, params: EnvParams) -> Array:
@@ -39,8 +44,8 @@ def observe(x: Array, prev_action: Array, task_state, params: EnvParams) -> Arra
     R = quat.q2R(x[Q])
     return jnp.concatenate(
         [
-            ep / params.term.pos,
-            ev / _VEL_SCALE,
+            ep / POS_SCALE,
+            ev / VEL_SCALE,
             R.reshape(9),
             x[WB] / params.term.rate,
             x[WR] / params.act.omega_max,

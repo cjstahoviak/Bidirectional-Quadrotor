@@ -29,8 +29,8 @@ def _reset(key: Array, params: EnvParams) -> HoverTaskState:
     return HoverTaskState(target_pos=jnp.zeros(3), target_vel=jnp.zeros(3))
 
 
-def _step(task_state: HoverTaskState, params: EnvParams) -> HoverTaskState:
-    del params
+def _step(task_state: HoverTaskState, x: Array, params: EnvParams) -> HoverTaskState:
+    del x, params
     return task_state
 
 

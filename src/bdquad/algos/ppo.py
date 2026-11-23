@@ -39,10 +39,17 @@ from typing import Any, NamedTuple, Sequence
 
 import flax.linen as nn
 import jax
+import numpy as np
 import jax.numpy as jnp
 import optax
 from flax.training.train_state import TrainState
 from jax import Array
+
+from ..dynamics import quaternion as quat
+from ..dynamics.actuators import omega_limits
+from ..dynamics.rigidbody import Q, WR
+from ..envs.obs import POS_SCALE
+from ..envs.tasks.waypoints import elevation_bin
 
 __all__ = [
     "PPOConfig",
@@ -145,6 +152,7 @@ class Transition(NamedTuple):
     done: Array
     final_obs: Array
     success: Array
+    captured: Array  # terminal or non-terminal capture this step (info["captured"])
     ep_return_at_done: Array  # completed-episode return where done, else 0
     ep_len_at_done: Array
 
@@ -252,6 +260,7 @@ def make_train(config: PPOConfig, env, env_params, action_bias):
                 done=done.astype(jnp.float32),
                 final_obs=info["final_obs"],
                 success=info["success"].astype(jnp.float32),
+                captured=info["captured"].astype(jnp.float32),
                 ep_return_at_done=jnp.where(done, ep_ret_now, 0.0),
                 ep_len_at_done=jnp.where(done, ep_len_now, 0.0),
             )
@@ -352,6 +361,7 @@ def make_train(config: PPOConfig, env, env_params, action_bias):
                 "n_episodes": n_eps,
                 "term_frac": traj.terminated.sum() / safe_n,
                 "success_frac": traj.success.sum() / safe_n,
+                "captures_per_ep": traj.captured.sum() / safe_n,
                 "reward_mean": traj.reward.mean(),
                 **jax.tree.map(jnp.mean, aux),
             }
@@ -368,17 +378,90 @@ def make_train(config: PPOConfig, env, env_params, action_bias):
 
 
 def evaluate(env, env_params, network, params, rng, num_envs: int = 128,
-             act_fn=None):
+             act_fn=None, state_act_fn=None, settle_band: float = 0.15,
+             hist_bins: int = 0):
     """Deterministic evaluation: mean action, no exploration, episodes masked
     after their first done so autoreset cannot contaminate the statistics.
 
     ``act_fn(params, obs) -> action`` overrides the default (the ActorCritic
-    mean head), letting SAC/TD3 actors and other policies share this exact
-    measurement path.
+    mean head), letting SAC/TD3 actors share this exact measurement path.
+    ``state_act_fn(state) -> action`` instead drives the loop from the full
+    ``EnvState`` (physical state plus task state, so a controller can follow
+    the task's target), which is how the classical baseline shares it too.
+
+    Beyond return and crash/success rates, this reports the DESIGN section 9
+    metrics as per-episode means over the envs that are still alive at each
+    step, using the *pre-step* state so autoreset never leaks in:
+
+    * ``settled_pos_rmse``  RMS position error over the last tenth of the
+      horizon, uncrashed envs (RMSE, not mean: the tail is the signal).
+    * ``settle_time_mean``  seconds until the error last leaves
+      ``settle_band``, over uncrashed envs that end inside the band.
+    * ``power_mean`` / ``energy_total_mean``  the reward's rotor-power proxy
+      ``sum|w|^3 / (4 w_max^3)`` per alive step, and its episode sum.
+    * ``smooth_mean``  ``|a - a_prev|^2`` per alive step.
+    * ``rev_frac``  fraction of alive rotor-steps with ``w < 0``.
+    * ``sat_lo_frac`` / ``sat_hi_frac``  fraction of alive rotor-steps within
+      2% of ``w_max`` of the envelope floor / ceiling (the floor is ``0`` at
+      alpha = 0 and ``-w_max`` under the blade mechanism otherwise), i.e.
+      whether the alpha constraint is *binding*.
+    * ``omega_min_mean``  episode minimum of ``w / w_max`` (most-reversed
+      rotor), mean over envs.
+    * ``alt_lost_*``  deepest dip below the *starting* altitude (m): mean,
+      90th percentile, max over envs. ``crash_at_1m`` / ``crash_at_3m`` are
+      the fraction of envs whose dip exceeds that height -- a ground plane
+      applied after the fact (D34: the env has none).
+    * ``excursion_max_mean``  episode maximum of position error, mean over
+      envs (the arena is a divergence guard; this is the task-shaped view).
+    * ``recovered_frac``  fraction of envs that end the horizon uncrashed
+      and inside ``settle_band``.
+    * ``tilt_mean`` / ``tilt_max_mean`` / ``inverted_frac``  body-z tilt from
+      world-z in degrees (per alive step mean; per-episode max, mean over
+      envs) and the fraction of alive steps past 90 degrees. Detects a
+      policy that follows a >1 g downward demand by flipping.
+    * ``ref_acc_down_max``, ``infeasible_frac``, ``err_rms_infeasible``,
+      ``err_rms_feasible``  for tasks whose state carries ``target_acc``
+      (track): the realised peak downward reference acceleration [m/s^2],
+      the fraction of alive steps where it exceeds g (unreachable upright at
+      alpha = 0), and RMS position error inside / outside those steps -- the
+      E5 mechanism split. NaN for other tasks.
+    * ``waypoints_mean``, ``seg_time_mean``, ``seg_time_down`` /
+      ``seg_time_level`` / ``seg_time_up``  for tasks whose state carries a
+      capture ``count`` (waypoints, D36): captures per episode, and seconds
+      per completed segment overall and by the segment's elevation bin
+      (``elevation_bin``: z-component below -0.5, within, above 0.5). NaN
+      for other tasks. ``capture_speed_mean`` averages over every capture,
+      terminal (intercept) or not.
+    * ``imp_settle_{down,level,up}``, ``imp_excursion_{...}``,
+      ``imp_crash_{...}``  when ``env_params.impulse`` has a nonzero
+      magnitude (E7, D37): seconds from the impulse to the last exit of the
+      settle band (envs that end inside it), the largest position error
+      after the impulse (uncrashed envs), and the crash fraction, each by
+      the impulse's vertical direction bin (``elevation_bin`` of the
+      velocity impulse's unit z). NaN otherwise, and NaN for an empty bin.
+
+    ``hist_bins > 0`` adds ``omega_hist``, an ``(hist_bins,)`` density of
+    ``w / w_max`` on ``[-1, 1]`` over alive rotor-steps. It is an array, so
+    only callers that can store one should ask for it.
     """
-    if act_fn is None:
-        act_fn = lambda p_, o_: network.apply(p_, o_)[0]
+    if state_act_fn is not None:
+        policy = lambda p_, o_, s_: state_act_fn(s_)
+    else:
+        if act_fn is None:
+            act_fn = lambda p_, o_: network.apply(p_, o_)[0]
+        policy = lambda p_, o_, s_: act_fn(p_, o_)
     horizon = int(env_params.horizon)
+    dt = float(env_params.dt)
+    w_max = env_params.act.omega_max
+    lo, hi = omega_limits(env_params.act)
+    lo_n, hi_n = lo / w_max, hi / w_max
+    edges = jnp.linspace(-1.0, 1.0, max(hist_bins, 1) + 1)
+    g_abs = jnp.abs(env_params.body.gravity)
+    ts0 = env.task.reset(jax.random.PRNGKey(0), env_params)
+    has_acc = hasattr(ts0, "target_acc")
+    has_wp = hasattr(ts0, "count")
+    has_imp = (float(env_params.impulse.dv) > 0.0
+               or float(env_params.impulse.domega) > 0.0)
 
     @jax.jit
     def _run(rng):
@@ -388,9 +471,43 @@ def evaluate(env, env_params, network, params, rng, num_envs: int = 128,
         )
 
         def step(carry, _):
-            rng, obs, state, ret, length, alive, crashed, succeeded, cap_v = carry
+            (rng, obs, state, ret, length, alive, crashed, succeeded, cap_v,
+             w_min, hist, alt_lost, exc_max, tilt_max, tilt_sum, inv_cnt,
+             ref_max, se_inf, n_inf, se_feas, n_feas, n_cap, seg_t, seg_n) = carry
             rng, k = jax.random.split(rng)
-            action = act_fn(params, obs)
+            action = policy(params, obs, state)
+            a = jnp.clip(action, -1.0, 1.0)
+
+            # pre-step rotor state and action rate: the reward's definitions
+            w = state.x[:, WR] / w_max                          # [N, 4]
+            power = (jnp.abs(w) ** 3).sum(-1) / 4.0
+            da2 = ((a - state.prev_action) ** 2).sum(-1)
+            rev = (w < -1e-3).mean(-1)
+            sat_lo = (w < lo_n + 0.02).mean(-1)
+            sat_hi = (w > hi_n - 0.02).mean(-1)
+            w_min = jnp.where(alive > 0.5, jnp.minimum(w_min, w.min(-1)), w_min)
+            alt_lost = jnp.where(
+                alive > 0.5, jnp.maximum(alt_lost, z0 - state.x[:, 2]), alt_lost
+            )
+            c_tilt = jax.vmap(quat.q2R)(state.x[:, Q])[:, 2, 2]
+            tilt = jnp.degrees(jnp.arccos(jnp.clip(c_tilt, -1.0, 1.0)))
+            tilt_max = jnp.where(alive > 0.5, jnp.maximum(tilt_max, tilt), tilt_max)
+            tilt_sum = tilt_sum + tilt * alive
+            inv_cnt = inv_cnt + (tilt > 90.0) * alive
+            if has_acc:
+                a_down = -state.task.target_acc[:, 2]
+                ref_max = jnp.where(alive > 0.5, jnp.maximum(ref_max, a_down), ref_max)
+                infeas = (a_down > g_abs) & (alive > 0.5)
+            else:
+                infeas = jnp.zeros_like(alive, dtype=bool)
+            if has_wp:
+                # the segment that a capture on THIS step would complete
+                seg_s = (state.task.t + 1 - state.task.t_last).astype(jnp.float32) * dt
+                seg_b = elevation_bin(state.task.cur_cos)
+            if hist_bins:
+                m4 = jnp.broadcast_to(alive[:, None], w.shape).ravel()
+                hist = hist + jnp.histogram(w.ravel(), bins=edges, weights=m4)[0]
+
             obs, state, r, done, info = jax.vmap(env.step, (0, 0, 0, None))(
                 jax.random.split(k, num_envs), state, action, env_params
             )
@@ -398,56 +515,161 @@ def evaluate(env, env_params, network, params, rng, num_envs: int = 128,
             length = length + alive
             first = alive > 0.5
             succeeded = succeeded | (info["success"] & first)
-            cap_v = cap_v + jnp.where(info["success"] & first,
-                                      info["capture_speed"], 0.0)
+            cap = info["captured"] & first
+            cap_v = cap_v + jnp.where(cap, info["capture_speed"], 0.0)
+            n_cap = n_cap + cap
+            if has_wp:
+                seg_t = seg_t + jax.ops.segment_sum(
+                    jnp.where(cap, seg_s, 0.0), seg_b, num_segments=3)
+                seg_n = seg_n + jax.ops.segment_sum(
+                    cap.astype(jnp.float32), seg_b, num_segments=3)
             crashed = crashed | (info["terminated"] & ~info["success"] & first)
             # position error of the true successor state, in metres
             pos_err = (
-                jnp.linalg.norm(info["final_obs"][:, :3], axis=-1)
-                * env_params.term.pos
+                jnp.linalg.norm(info["final_obs"][:, :3], axis=-1) * POS_SCALE
             )
-            out = (pos_err, alive)
+            exc_max = jnp.where(alive > 0.5, jnp.maximum(exc_max, pos_err), exc_max)
+            feas = (~infeas) & (alive > 0.5)
+            se_inf = se_inf + jnp.where(infeas, pos_err ** 2, 0.0)
+            n_inf = n_inf + infeas
+            se_feas = se_feas + jnp.where(feas, pos_err ** 2, 0.0)
+            n_feas = n_feas + feas
+            out = (pos_err, alive, power, da2, rev, sat_lo, sat_hi)
             alive = alive * (1.0 - done)
             return (
-                rng, obs, state, ret, length, alive, crashed, succeeded, cap_v
+                rng, obs, state, ret, length, alive, crashed, succeeded, cap_v,
+                w_min, hist, alt_lost, exc_max, tilt_max, tilt_sum, inv_cnt,
+                ref_max, se_inf, n_inf, se_feas, n_feas, n_cap, seg_t, seg_n,
             ), out
 
+        z0 = state.x[:, 2]  # starting altitude, per env
+        imp_t0 = state.imp_t.astype(jnp.float32)  # first episode's impulse step
+        imp_bin = elevation_bin(state.imp_dv[:, 2])
+        zeros = lambda: jnp.zeros(num_envs)
         init = (
-            k_run,
-            obs,
-            state,
-            jnp.zeros(num_envs),
-            jnp.zeros(num_envs),
-            jnp.ones(num_envs),
-            jnp.zeros(num_envs, bool),
-            jnp.zeros(num_envs, bool),
-            jnp.zeros(num_envs),
+            k_run, obs, state,
+            zeros(), zeros(), jnp.ones(num_envs),
+            jnp.zeros(num_envs, bool), jnp.zeros(num_envs, bool),
+            zeros(),
+            jnp.full(num_envs, jnp.inf),
+            jnp.zeros(max(hist_bins, 1)),
+            zeros(), zeros(),                       # alt_lost, exc_max
+            zeros(), zeros(), zeros(),              # tilt_max, tilt_sum, inv_cnt
+            zeros(), zeros(), zeros(), zeros(), zeros(),  # ref_max, se/n inf, se/n feas
+            zeros(), jnp.zeros(3), jnp.zeros(3),    # n_cap, seg_t, seg_n (by bin)
         )
-        (_, _, _, ret, length, _, crashed, succeeded, cap_v), (
-            pos_err, alive
+        (_, _, _, ret, length, _, crashed, succeeded, cap_v, w_min, hist,
+         alt_lost, exc_max, tilt_max, tilt_sum, inv_cnt,
+         ref_max, se_inf, n_inf, se_feas, n_feas, n_cap, seg_t, seg_n), (
+            pos_err, alive, power, da2, rev, sat_lo, sat_hi
         ) = jax.lax.scan(step, init, None, length=horizon)
-        return ret, length, crashed, succeeded, cap_v, pos_err, alive
 
-    ret, length, crashed, succeeded, cap_v, pos_err, alive = jax.tree.map(
-        jnp.asarray, _run(rng)
-    )
-    ok = ~crashed
-    # settled error: mean over the last tenth of the horizon, uncrashed envs
-    tail = slice(int(0.9 * horizon), None)
-    settled = jnp.where(
-        ok.any(),
-        (pos_err[tail] * alive[tail]).sum() / jnp.maximum(alive[tail].sum(), 1.0),
-        jnp.nan,
-    )
-    n_succ = jnp.maximum(succeeded.sum(), 1.0)
-    return {
-        "return_mean": float(ret.mean()),
-        "return_iqm": float(
-            jnp.mean(jnp.sort(ret)[num_envs // 4 : (3 * num_envs) // 4])
-        ),
-        "ep_len_mean": float(length.mean()),
-        "crash_frac": float(crashed.mean()),
-        "success_frac": float(succeeded.mean()),
-        "capture_speed_mean": float(cap_v.sum() / n_succ),
-        "settled_pos_err": float(settled),
-    }
+        # ---- per-episode aggregates over alive steps -------------------
+        n_alive = jnp.maximum(alive.sum(0), 1.0)                 # [N]
+        per_step = lambda x: (x * alive).sum(0) / n_alive
+        ok = ~crashed
+        n_ok = jnp.maximum(ok.sum(), 1.0)
+        over_ok = lambda x: (x * ok).sum() / n_ok
+
+        tail = slice(int(0.9 * horizon), None)
+        tail_w = alive[tail] * ok[None, :]
+        settled = jnp.sqrt(
+            (pos_err[tail] ** 2 * tail_w).sum() / jnp.maximum(tail_w.sum(), 1.0)
+        )
+        settled = jnp.where(tail_w.sum() > 0, settled, jnp.nan)
+
+        # settling time: last step outside the band, over uncrashed envs
+        # that finish the horizon inside it
+        t_idx = jnp.arange(horizon, dtype=jnp.float32)[:, None]
+        outside = (pos_err > settle_band) & (alive > 0.5)
+        t_last = jnp.where(outside, t_idx, -1.0).max(0)         # [N]
+        ends_inside = ok & (alive[-1] > 0.5) & (pos_err[-1] <= settle_band)
+        n_settle = jnp.maximum(ends_inside.sum(), 1.0)
+        settle_t = jnp.where(
+            ends_inside.any(),
+            (((t_last + 1.0) * dt) * ends_inside).sum() / n_settle, jnp.nan,
+        )
+
+        n_capt = jnp.maximum(n_cap.sum(), 1.0)
+
+        def seg_time(b):
+            if not has_wp:
+                return jnp.nan
+            n = seg_n[b] if b is not None else seg_n.sum()
+            t = seg_t[b] if b is not None else seg_t.sum()
+            return jnp.where(n > 0, t / jnp.maximum(n, 1.0), jnp.nan)
+
+        res = {
+            "return_mean": ret.mean(),
+            "return_iqm": jnp.mean(
+                jnp.sort(ret)[num_envs // 4 : (3 * num_envs) // 4]
+            ),
+            "ep_len_mean": length.mean(),
+            "crash_frac": crashed.mean(),
+            "success_frac": succeeded.mean(),
+            "capture_speed_mean": cap_v.sum() / n_capt,
+            "waypoints_mean": n_cap.mean() if has_wp else jnp.nan,
+            "seg_time_mean": seg_time(None),
+            "seg_time_down": seg_time(0),
+            "seg_time_level": seg_time(1),
+            "seg_time_up": seg_time(2),
+            "settled_pos_rmse": settled,
+            "settle_time_mean": settle_t,
+            "power_mean": per_step(power).mean(),
+            "energy_total_mean": (power * alive).sum(0).mean(),
+            "smooth_mean": per_step(da2).mean(),
+            "rev_frac": per_step(rev).mean(),
+            "sat_lo_frac": per_step(sat_lo).mean(),
+            "sat_hi_frac": per_step(sat_hi).mean(),
+            "omega_min_mean": over_ok(jnp.where(jnp.isfinite(w_min), w_min, 0.0)),
+            "alt_lost_mean": alt_lost.mean(),
+            "alt_lost_p90": jnp.quantile(alt_lost, 0.9),
+            "alt_lost_max": alt_lost.max(),
+            "crash_at_1m": (alt_lost > 1.0).mean(),
+            "crash_at_3m": (alt_lost > 3.0).mean(),
+            "excursion_max_mean": exc_max.mean(),
+            "recovered_frac": ends_inside.mean(),
+            "tilt_mean": (tilt_sum.sum() / jnp.maximum(alive.sum(), 1.0)),
+            "tilt_max_mean": tilt_max.mean(),
+            "inverted_frac": inv_cnt.sum() / jnp.maximum(alive.sum(), 1.0),
+            "ref_acc_down_max": ref_max.mean() if has_acc else jnp.nan,
+            "infeasible_frac": (n_inf.sum() / jnp.maximum(alive.sum(), 1.0))
+            if has_acc else jnp.nan,
+            "err_rms_infeasible": jnp.where(
+                n_inf.sum() > 0, jnp.sqrt(se_inf.sum() / jnp.maximum(n_inf.sum(), 1.0)),
+                jnp.nan) if has_acc else jnp.nan,
+            "err_rms_feasible": jnp.where(
+                n_feas.sum() > 0, jnp.sqrt(se_feas.sum() / jnp.maximum(n_feas.sum(), 1.0)),
+                jnp.nan) if has_acc else jnp.nan,
+        }
+        if has_imp:
+            # pos_err[i] is the state at time (i + 1) dt; the impulse lands at
+            # time imp_t dt, so post-impulse rows are i + 1 >= imp_t
+            post = (t_idx + 1.0 >= imp_t0[None, :]) & (alive > 0.5)
+            post_exc = jnp.where(post, pos_err, 0.0).max(0)               # [N]
+            imp_settle = jnp.maximum(t_last + 1.0 - imp_t0, 0.0) * dt      # [N]
+
+            def by_bin(val, mask, b):
+                sel = mask & (imp_bin == b)
+                n = sel.sum()
+                return jnp.where(n > 0, (val * sel).sum() / jnp.maximum(n, 1.0),
+                                 jnp.nan)
+
+            for b, name in enumerate(("down", "level", "up")):
+                res[f"imp_settle_{name}"] = by_bin(imp_settle, ends_inside, b)
+                res[f"imp_excursion_{name}"] = by_bin(post_exc, ok, b)
+                res[f"imp_crash_{name}"] = by_bin(
+                    crashed.astype(jnp.float32), jnp.ones_like(ok), b)
+        else:
+            for name in ("down", "level", "up"):
+                for k in ("imp_settle", "imp_excursion", "imp_crash"):
+                    res[f"{k}_{name}"] = jnp.nan
+        if hist_bins:
+            res["omega_hist"] = hist / jnp.maximum(hist.sum(), 1.0)
+        return res
+
+    out = jax.device_get(_run(rng))
+    res = {k: float(v) for k, v in out.items() if k != "omega_hist"}
+    if hist_bins:
+        res["omega_hist"] = np.asarray(out["omega_hist"])
+    return res

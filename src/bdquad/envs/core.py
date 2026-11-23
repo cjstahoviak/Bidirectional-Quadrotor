@@ -28,6 +28,9 @@ Semantics that the rest of the stack relies on:
 * **Non-finite guard**: a non-finite state terminates, its reward is replaced
   by the crash penalty, and autoreset replaces the state -- one bad
   environment cannot poison a batch.
+* **Impulse** (``ImpulseConfig``, D37): every episode draws a step and two
+  unit directions at reset; at that step the velocity and body rate jump
+  by the configured magnitudes. Zero magnitude (the default) is a no-op.
 """
 
 from __future__ import annotations
@@ -45,6 +48,11 @@ from .rewards import reward_total
 from .types import EnvParams, EnvState, Task
 
 __all__ = ["QuadEnv"]
+
+
+def _unit(key: Array) -> Array:
+    v = jax.random.normal(key, (3,))
+    return v / jnp.maximum(jnp.linalg.norm(v), 1e-9)
 
 
 class QuadEnv:
@@ -102,8 +110,17 @@ class QuadEnv:
 
         x = jnp.concatenate([p, v, q, wb, wr])
         prev_action = actuators.hover_action(w_h, params.act)
+
+        # Impulse draws from a folded key so the eight draws above are the
+        # same streams they were before the impulse existed.
+        k_it, k_iv, k_iw = jax.random.split(jax.random.fold_in(key, 7919), 3)
+        imp = params.impulse
+        t_imp = jax.random.uniform(k_it, (), minval=imp.t_min, maxval=imp.t_max)
         state = EnvState(
-            x=x, prev_action=prev_action, t=jnp.zeros((), jnp.int32), task=task_state
+            x=x, prev_action=prev_action, t=jnp.zeros((), jnp.int32),
+            task=task_state,
+            imp_t=jnp.round(t_imp / params.dt).astype(jnp.int32),
+            imp_dv=_unit(k_iv), imp_dw=_unit(k_iw),
         )
         return self._obs(state, params), state
 
@@ -116,8 +133,17 @@ class QuadEnv:
         body, act = params.body, params.act
 
         x_new = rk4(lambda s: f17(s, a, body, act), state.x, params.dt)
-        task_new = self.task.step(state.task, params)
         t_new = state.t + 1
+
+        # one wrench impulse per episode (ImpulseConfig, D37): velocity and
+        # body-rate jumps at the drawn step; a no-op at the default magnitude
+        imp = params.impulse
+        hit = t_new == state.imp_t
+        x_new = x_new.at[V].add(jnp.where(hit, imp.dv * state.imp_dv, 0.0))
+        x_new = x_new.at[WB].add(jnp.where(hit, imp.domega * state.imp_dw, 0.0))
+        impulse = hit & ((imp.dv > 0.0) | (imp.domega > 0.0))
+
+        task_new = self.task.step(state.task, x_new, params)
 
         term_fail = self._terminated(x_new, task_new, params)
         success = self.task.success(task_new, x_new, params) & ~term_fail
@@ -130,7 +156,10 @@ class QuadEnv:
         )
         reward = jnp.where(jnp.isfinite(r_raw), r_raw, -params.reward.crash)
 
-        state_st = EnvState(x=x_new, prev_action=a, t=t_new, task=task_new)
+        state_st = EnvState(
+            x=x_new, prev_action=a, t=t_new, task=task_new,
+            imp_t=state.imp_t, imp_dv=state.imp_dv, imp_dw=state.imp_dw,
+        )
         obs_st = self._obs(state_st, params)
 
         done = term | trunc
@@ -140,15 +169,20 @@ class QuadEnv:
         )
         obs_out = jnp.where(done, obs_re, obs_st)
 
-        # relative speed at the moment of success: the capture-impulse metric
+        # relative speed at the moment of capture: the capture-impulse metric.
+        # ``captured`` covers both the terminal capture (intercept's success)
+        # and a task's non-terminal one (waypoints' teleport).
+        captured = success | self.task.captured(task_new)
         ev = task_new.target_vel - x_new[V]
-        capture_speed = jnp.where(success, jnp.linalg.norm(ev), 0.0)
+        capture_speed = jnp.where(captured, jnp.linalg.norm(ev), 0.0)
 
         info = {
             "terminated": term,
             "truncated": trunc,
             "success": success,
+            "captured": captured,
             "capture_speed": capture_speed,
+            "impulse": impulse,
             "final_obs": obs_st,
             "discount": 1.0 - term.astype(obs_st.dtype),
         }
@@ -163,11 +197,11 @@ class QuadEnv:
 
     @staticmethod
     def _terminated(x: Array, task_state, params: EnvParams) -> Array:
-        """Bounds plus non-finite guard. NaN comparisons are False, so the
+        """Arena and rate bounds plus the non-finite guard; no attitude
+        clause and no ground (D34). NaN comparisons are False, so the
         explicit finiteness check is what catches a corrupted state."""
         ep = x[P] - task_state.target_pos
         out = jnp.linalg.norm(ep) > params.term.pos
-        out |= quat.q2R(x[Q])[2, 2] < params.term.cos_tilt
         out |= jnp.linalg.norm(x[WB]) > params.term.rate
         out |= ~jnp.isfinite(x).all()
         return out

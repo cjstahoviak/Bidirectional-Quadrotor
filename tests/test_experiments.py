@@ -74,7 +74,7 @@ def test_bootstrap_is_deterministic_given_seed():
 # ---------------------------------------------------------------- registry
 
 def test_registry_covers_the_full_factor_space():
-    for task in ("hover", "track", "intercept"):
+    for task in ("hover", "track", "intercept", "waypoints"):
         assert make_env(task).obs_dim > 0
         for algo in ("ppo", "sac", "td3"):
             assert default_timesteps(task, algo) > 0
@@ -124,7 +124,8 @@ def test_uniform_trainer_contract_across_algos():
         out = jax.jit(bundle.train)(jax.random.PRNGKey(0))
         assert set(out) == {"policy_params", "metrics"}
         assert set(out["metrics"]) == {
-            "ep_return", "ep_len", "success_frac", "n_episodes"
+            "ep_return", "ep_len", "success_frac", "captures_per_ep",
+            "n_episodes",
         }
         a = bundle.act(out["policy_params"], jnp.zeros((5, env.obs_dim)))
         assert a.shape == (5, 4) and bool(jnp.isfinite(a).all())
@@ -236,6 +237,42 @@ def test_specs_match_the_design_document():
     assert {c.algo for c in E1B.cells} == {"sac", "td3"}
     assert all(c.matched_authority for c in E2.cells)
     assert {c.mechanism for c in E3.cells} == {"blade", "rate"}
+    from bdquad.experiments import E8
+    assert {c.task for c in E8.cells} == {"waypoints"} and len(E8.alphas) == 6
+
+
+def test_cell_timesteps_uniform_override_beats_scale():
+    import dataclasses
+    from bdquad.experiments import Cell, cell_timesteps, default_timesteps
+    assert cell_timesteps(E1A, Cell("intercept", "ppo")) == default_timesteps("intercept", "ppo")
+    scaled = dataclasses.replace(E1A, scale=2.0)
+    assert cell_timesteps(scaled, Cell("hover", "ppo")) == 2 * default_timesteps("hover", "ppo")
+    uniform = dataclasses.replace(E1A, scale=2.0, timesteps=100_000_000)
+    assert cell_timesteps(uniform, Cell("hover", "ppo")) == 100_000_000
+    assert cell_timesteps(uniform, Cell("intercept", "ppo")) == 100_000_000
+
+
+def test_run_sweep_resumes_finished_cells_without_training(tmp_path):
+    """A cell whose npz and policies exist is skipped (no compile, no
+    training) and its manifest entry is carried over marked resumed."""
+    import dataclasses
+    import json
+    from bdquad.experiments import Cell, SweepSpec, cell_key, run_sweep
+    spec = SweepSpec(name="resume_probe", cells=(Cell("hover", "ppo"),),
+                     alphas=(0.0,), n_seeds=1, timesteps=10**12)  # would never finish
+    out = tmp_path / spec.name
+    out.mkdir()
+    key = cell_key(spec.cells[0])
+    np.savez(out / f"{key}.npz", alphas=np.array([0.0]), seeds=np.array([0]),
+             timesteps=7, eval_envs=4)
+    (out / f"{key}_policies.msgpack").write_bytes(b"")
+    (out / "manifest.json").write_text(json.dumps(
+        {"cells": {key: {"timesteps": 7, "wall_seconds": 1.5, "env_steps_total": 7}}}))
+    run_sweep(spec, tmp_path)  # returns immediately or the test hangs
+    m = json.loads((out / "manifest.json").read_text())
+    assert m["cells"][key]["resumed"] is True
+    assert m["cells"][key]["wall_seconds"] == 1.5
+    assert "finished" in m
 
 
 def test_reduced_shrinks_without_changing_structure():

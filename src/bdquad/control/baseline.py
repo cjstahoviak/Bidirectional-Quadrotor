@@ -38,6 +38,7 @@ import jax
 import jax.numpy as jnp
 from jax import Array
 
+from ..algos.ppo import evaluate
 from ..dynamics.actuators import action_from_omega, omega_from_thrust
 from ..dynamics.params import ActuatorParams, BodyParams
 from ..dynamics.rigidbody import N_STATE_RIGID
@@ -75,61 +76,33 @@ def evaluate_classical(
     key: Array,
     gains: ControllerGains | None = None,
     num_envs: int = 128,
+    **kwargs,
 ):
     """Deterministic closed-loop evaluation of the baseline on ``env``.
 
-    Same protocol as ``algos.ppo.evaluate``: episodes masked after their
-    first done, settled error over the last tenth of the horizon.
+    This *is* :func:`bdquad.algos.ppo.evaluate`, driven from the physical
+    state rather than the observation, so the classical row reports exactly
+    the metrics the learned rows do (including rotor-envelope usage) and the
+    two can never drift apart. The controller follows the task's target
+    (position, velocity, and acceleration feedforward where the task state
+    carries it), so it is a classical row for track and intercept as well as
+    hover. Extra keyword arguments pass straight through.
     """
     gains = BASELINE_GAINS if gains is None else gains
-    horizon = int(env_params.horizon)
     body, act = env_params.body, env_params.act
 
-    @jax.jit
-    def _run(key):
-        k_reset, k_run = jax.random.split(key)
-        _, state = jax.vmap(env.reset, (0, None))(
-            jax.random.split(k_reset, num_envs), env_params
+    def act_fn(state):
+        # follow the task's target with full feedforward where the task
+        # provides it (track carries target_acc; hover/intercept do not)
+        ts = state.task
+        acc = getattr(ts, "target_acc", None)
+        ref = Reference(
+            pos=ts.target_pos, vel=ts.target_vel,
+            acc=acc if acc is not None else jnp.zeros_like(ts.target_pos),
         )
+        return classical_action(state.x, body, act, gains, ref)
 
-        def step(carry, _):
-            key, state, ret, length, alive, crashed = carry
-            key, k = jax.random.split(key)
-            a = classical_action(state.x, body, act, gains)
-            _, state, r, done, info = jax.vmap(env.step, (0, 0, 0, None))(
-                jax.random.split(k, num_envs), state, a, env_params
-            )
-            ret = ret + r * alive
-            length = length + alive
-            crashed = crashed | (info["terminated"] & (alive > 0.5))
-            pos_err = (
-                jnp.linalg.norm(info["final_obs"][:, :3], axis=-1)
-                * env_params.term.pos
-            )
-            out = (pos_err, alive)
-            alive = alive * (1.0 - done)
-            return (key, state, ret, length, alive, crashed), out
-
-        init = (
-            k_run, state, jnp.zeros(num_envs), jnp.zeros(num_envs),
-            jnp.ones(num_envs), jnp.zeros(num_envs, bool),
-        )
-        (_, _, ret, length, _, crashed), (pos_err, alive) = jax.lax.scan(
-            step, init, None, length=horizon
-        )
-        return ret, length, crashed, pos_err, alive
-
-    ret, length, crashed, pos_err, alive = _run(key)
-    tail = slice(int(0.9 * horizon), None)
-    settled = (pos_err[tail] * alive[tail]).sum() / jnp.maximum(
-        alive[tail].sum(), 1.0
+    return evaluate(
+        env, env_params, None, None, key, num_envs=num_envs,
+        state_act_fn=act_fn, **kwargs,
     )
-    return {
-        "return_mean": float(ret.mean()),
-        "return_iqm": float(
-            jnp.mean(jnp.sort(ret)[num_envs // 4 : (3 * num_envs) // 4])
-        ),
-        "ep_len_mean": float(length.mean()),
-        "crash_frac": float(crashed.mean()),
-        "settled_pos_err": float(jnp.where(jnp.any(~crashed), settled, jnp.nan)),
-    }

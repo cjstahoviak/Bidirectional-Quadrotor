@@ -72,14 +72,54 @@ EVAL_METRICS = (
     "crash_frac",
     "success_frac",
     "capture_speed_mean",
-    "settled_pos_err",
+    "settled_pos_rmse",
+    "settle_time_mean",
+    "power_mean",
+    "energy_total_mean",
+    "smooth_mean",
+    "rev_frac",
+    "sat_lo_frac",
+    "sat_hi_frac",
+    "omega_min_mean",
+    "alt_lost_mean",
+    "alt_lost_p90",
+    "alt_lost_max",
+    "crash_at_1m",
+    "crash_at_3m",
+    "excursion_max_mean",
+    "recovered_frac",
+    "tilt_mean",
+    "tilt_max_mean",
+    "inverted_frac",
+    "ref_acc_down_max",
+    "infeasible_frac",
+    "err_rms_infeasible",
+    "err_rms_feasible",
+    "waypoints_mean",
+    "seg_time_mean",
+    "seg_time_down",
+    "seg_time_level",
+    "seg_time_up",
+    "imp_settle_down",
+    "imp_settle_level",
+    "imp_settle_up",
+    "imp_excursion_down",
+    "imp_excursion_level",
+    "imp_excursion_up",
+    "imp_crash_down",
+    "imp_crash_level",
+    "imp_crash_up",
 )
 
 
 def summarize_cell(npz_path: pathlib.Path) -> list[dict]:
     """One summary row per (alpha, metric) of a cell's results file."""
+    from ..experiments.sweep import parse_cell_key
+
     d = np.load(npz_path)
-    task, algo, mech, tag = npz_path.stem.split("__")
+    meta = parse_cell_key(npz_path.stem)
+    task, algo, mech, tag, variant = (meta[k] for k in
+                                      ("task", "algo", "mechanism", "authority", "variant"))
     rows = []
     for i, a in enumerate(d["alphas"]):
         for m in EVAL_METRICS:
@@ -90,7 +130,7 @@ def summarize_cell(npz_path: pathlib.Path) -> list[dict]:
             rows.append(
                 dict(
                     task=task, algo=algo, mechanism=mech,
-                    authority=tag, alpha=float(a), metric=m,
+                    authority=tag, variant=variant, alpha=float(a), metric=m,
                     iqm=point, ci_lo=lo, ci_hi=hi,
                     n_seeds=int(d[key][i].shape[0]),
                 )
