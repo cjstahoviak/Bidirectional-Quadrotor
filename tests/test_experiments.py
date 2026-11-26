@@ -106,6 +106,7 @@ def test_free_authority_normalises_by_its_own_ceiling():
         act = make_env_params(task, 0.3).act
         assert act.omega_ref is None
         assert act.omega_norm == act.omega_max
+        assert act.command_scale == 1.0  # a Python float: the costs are untouched
 
 
 def test_matched_authority_normalises_by_the_default_ceiling():
@@ -119,7 +120,7 @@ def test_matched_authority_normalises_by_the_default_ceiling():
 
     env = make_env("hover")
     default = ActuatorParams().omega_max
-    costs, rotor_obs = [], []
+    costs, rotor_obs, action_costs, pursuit = [], [], [], []
     for alpha in (0.0, 0.5, 1.0):
         p = make_env_params("hover", alpha, matched_authority=True)
         assert float(p.act.omega_norm) == pytest.approx(default)
@@ -130,8 +131,25 @@ def test_matched_authority_normalises_by_the_default_ceiling():
                              jnp.asarray(False), p)
         costs.append(float(terms["power"]))
         rotor_obs.append(np.asarray(observe(x, zero, state.task, p)[18:22]))
+        # the same physical commands (rad/s), expressed as this
+        # configuration's actions, cost the same to hold and to change
+        cmd, prev = jnp.array([1200.0, 1300.0, 1400.0, 1500.0]), jnp.full(4, 1274.0)
+        a, a_prev = cmd / p.act.omega_max, prev / p.act.omega_max
+        t = reward_terms(x, a, a_prev, state.task, jnp.asarray(False),
+                         jnp.asarray(False), p)
+        action_costs.append((float(t["action"]), float(t["action_rate"])))
+        from bdquad.envs.tasks.intercept import pursuit_reward
+        ip = make_env_params("intercept", alpha, matched_authority=True)
+        _, istate = make_env("intercept").reset(jax.random.PRNGKey(0), ip)
+        pursuit.append(float(pursuit_reward(
+            istate.x.at[WR].set(x[WR]), a, a_prev, istate.task,
+            jnp.asarray(False), jnp.asarray(False), ip)))
     assert costs[0] == pytest.approx(costs[1]) == pytest.approx(costs[2])
     assert costs[0] < 0.0
+    for other in action_costs[1:]:
+        assert other == pytest.approx(action_costs[0], rel=1e-9)
+    assert action_costs[0][0] < 0.0 and action_costs[0][1] < 0.0
+    assert pursuit[0] == pytest.approx(pursuit[1]) == pytest.approx(pursuit[2])
     np.testing.assert_allclose(rotor_obs[0], rotor_obs[2], rtol=1e-12)
     np.testing.assert_allclose(rotor_obs[0], np.array([1000, 1500, 2000, 2500]) / default)
     # the ceiling itself still differs: that is the experiment

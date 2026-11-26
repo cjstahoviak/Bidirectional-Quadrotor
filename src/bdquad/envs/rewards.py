@@ -40,6 +40,12 @@ def reward_terms(
     ep = task_state.target_pos - x[P]
     ev = task_state.target_vel - x[V]
     wb = x[WB]
+    if params.act.omega_ref is not None:
+        # Matched authority only (D40): actions are commands in units of the
+        # configuration's own ceiling, and the costs price them in reference
+        # units. Free authority takes neither branch nor an extra operation.
+        k = params.act.command_scale
+        action, prev_action = action * k, prev_action * k
     da = action - prev_action
     cos_tilt = quat.q2R(x[Q])[2, 2]
     power = jnp.sum(jnp.abs(x[WR]) ** 3) / (4.0 * params.act.omega_norm**3)

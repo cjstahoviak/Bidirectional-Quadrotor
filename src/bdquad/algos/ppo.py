@@ -400,7 +400,8 @@ def evaluate(env, env_params, network, params, rng, num_envs: int = 128,
     * ``power_mean`` / ``energy_total_mean``  the reward's rotor-power proxy
       ``sum|w|^3 / (4 w_norm^3)`` per alive step, and its episode sum
       (``w_norm`` is ``w_max`` except under matched authority, D40).
-    * ``smooth_mean``  ``|a - a_prev|^2`` per alive step.
+    * ``smooth_mean``  ``|a - a_prev|^2`` per alive step, in the reward's
+      command units (D40).
     * ``rev_frac``  fraction of alive rotor-steps with ``w < 0``.
     * ``sat_lo_frac`` / ``sat_hi_frac``  fraction of alive rotor-steps within
       2% of ``w_max`` of the envelope floor / ceiling (the floor is ``0`` at
@@ -455,6 +456,8 @@ def evaluate(env, env_params, network, params, rng, num_envs: int = 128,
     dt = float(env_params.dt)
     w_max = env_params.act.omega_max
     w_norm = env_params.act.omega_norm  # the reward's normalisation (D40)
+    scale_cmd = env_params.act.omega_ref is not None  # matched authority
+    k_cmd = env_params.act.command_scale
     lo, hi = omega_limits(env_params.act)
     lo_n, hi_n = lo / w_max, hi / w_max
     edges = jnp.linspace(-1.0, 1.0, max(hist_bins, 1) + 1)
@@ -483,7 +486,10 @@ def evaluate(env, env_params, network, params, rng, num_envs: int = 128,
             # pre-step rotor state and action rate: the reward's definitions
             w = state.x[:, WR] / w_max                          # [N, 4]
             power = (jnp.abs(state.x[:, WR] / w_norm) ** 3).sum(-1) / 4.0
-            da2 = ((a - state.prev_action) ** 2).sum(-1)
+            da = a - state.prev_action
+            if scale_cmd:
+                da = da * k_cmd
+            da2 = (da ** 2).sum(-1)
             rev = (w < -1e-3).mean(-1)
             sat_lo = (w < lo_n + 0.02).mean(-1)
             sat_hi = (w > hi_n - 0.02).mean(-1)

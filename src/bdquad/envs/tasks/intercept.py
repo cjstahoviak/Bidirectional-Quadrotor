@@ -90,6 +90,9 @@ def pursuit_reward(x, action, prev_action, ts, crash, captured, params) -> Array
     dist = jnp.linalg.norm(ep)
     closing = jnp.dot(ep, v_rel) / jnp.maximum(dist, 1e-6)
 
+    if params.act.omega_ref is not None:  # matched authority only (D40)
+        k = params.act.command_scale  # action costs in reference units
+        action, prev_action = action * k, prev_action * k
     da = action - prev_action
     power = jnp.sum(jnp.abs(x[WR]) ** 3) / (4.0 * params.act.omega_norm**3)
 

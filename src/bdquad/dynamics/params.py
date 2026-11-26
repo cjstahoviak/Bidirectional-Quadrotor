@@ -75,12 +75,12 @@ class ActuatorParams:
     mechanism: Mechanism = struct.field(pytree_node=False, default="blade")
 
     omega_max: float = 2549.0  # rad/s; thrust-to-weight ~4 at the defaults
-    #: Rotor rate that normalises the reward's power proxy, the observation's
-    #: rotor block and the evaluator's power metric, when it must differ from
-    #: ``omega_max``. ``None`` (the default) means ``omega_max``. Matched
-    #: authority (E7) changes the ceiling itself with alpha, and sets this to
-    #: the default ceiling so the cost and the policy input are not rescaled
-    #: by the factor under study (D40).
+    #: Rotor rate that every actuation cost and the observation's rotor block
+    #: are measured against, when it must differ from ``omega_max``. ``None``
+    #: (the default) means ``omega_max``. Matched authority (E7) changes the
+    #: ceiling itself with alpha, and sets this to the default ceiling so the
+    #: costs and the policy input are not rescaled by the factor under study
+    #: (D40).
     omega_ref: float | None = None
     ct_fwd: float = 1.51e-6
     cq_fwd: float = 2.37e-8
@@ -100,6 +100,14 @@ class ActuatorParams:
     def omega_norm(self):
         """Rotor rate that costs and observations are normalised by."""
         return self.omega_max if self.omega_ref is None else self.omega_ref
+
+    @property
+    def command_scale(self):
+        """Converts an action, which is a rotor-rate command in units of this
+        configuration's ceiling, into units of the reference rate, so that
+        action costs price the same physical command the same at every
+        alpha. Exactly 1 unless ``omega_ref`` is set (D40)."""
+        return 1.0 if self.omega_ref is None else self.omega_max / self.omega_ref
 
 
 def omega_for_thrust(thrust: Array, act: ActuatorParams) -> Array:
