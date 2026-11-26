@@ -1,0 +1,119 @@
+{
+  "spec": {
+    "name": "e6_algorithms_30m",
+    "cells": [
+      {
+        "task": "hover",
+        "algo": "sac",
+        "mechanism": "blade",
+        "matched_authority": false,
+        "variant": ""
+      },
+      {
+        "task": "hover",
+        "algo": "td3",
+        "mechanism": "blade",
+        "matched_authority": false,
+        "variant": ""
+      },
+      {
+        "task": "track",
+        "algo": "sac",
+        "mechanism": "blade",
+        "matched_authority": false,
+        "variant": ""
+      },
+      {
+        "task": "track",
+        "algo": "td3",
+        "mechanism": "blade",
+        "matched_authority": false,
+        "variant": ""
+      },
+      {
+        "task": "intercept",
+        "algo": "sac",
+        "mechanism": "blade",
+        "matched_authority": false,
+        "variant": ""
+      },
+      {
+        "task": "intercept",
+        "algo": "td3",
+        "mechanism": "blade",
+        "matched_authority": false,
+        "variant": ""
+      }
+    ],
+    "alphas": [
+      0.0,
+      0.15,
+      0.3,
+      0.5,
+      0.75,
+      1.0
+    ],
+    "n_seeds": 10,
+    "scale": 1.0,
+    "timesteps": 30000000,
+    "seed0": 0,
+    "eval_envs": 4096,
+    "chunk_size": 20,
+    "save_policies": true,
+    "hist_bins": 40,
+    "algo_overrides": {}
+  },
+  "git_rev": "e7f5b4fac0b88d34ff133f7bab2a5b90e7afbdff",
+  "git_dirty": false,
+  "started": "2026-11-26T14:29:33",
+  "cells": {
+    "hover__sac__blade__free": {
+      "timesteps": 30000000,
+      "wall_seconds": 4411.0,
+      "env_steps_total": 1800000000,
+      "git_rev": "e829e572c9e479914e600cacf2f1749b2ec4eb96",
+      "git_dirty": false,
+      "resumed": true
+    },
+    "hover__td3__blade__free": {
+      "timesteps": 30000000,
+      "wall_seconds": 4620.1,
+      "env_steps_total": 1800000000,
+      "git_rev": "e829e572c9e479914e600cacf2f1749b2ec4eb96",
+      "git_dirty": false,
+      "resumed": true
+    },
+    "track__sac__blade__free": {
+      "timesteps": 30000000,
+      "wall_seconds": 2849.8,
+      "env_steps_total": 1800000000,
+      "git_rev": "5ae16247fc563a546f3ed397099b3f35b1a7589f",
+      "git_dirty": false,
+      "resumed": true
+    },
+    "track__td3__blade__free": {
+      "timesteps": 30000000,
+      "wall_seconds": 2454.4,
+      "env_steps_total": 1800000000,
+      "git_rev": "5ae16247fc563a546f3ed397099b3f35b1a7589f",
+      "git_dirty": false,
+      "resumed": true
+    },
+    "intercept__sac__blade__free": {
+      "timesteps": 30000000,
+      "wall_seconds": 2770.9,
+      "env_steps_total": 1800000000,
+      "git_rev": "5ae16247fc563a546f3ed397099b3f35b1a7589f",
+      "git_dirty": false,
+      "resumed": true
+    },
+    "intercept__td3__blade__free": {
+      "timesteps": 30000000,
+      "wall_seconds": 2468.4,
+      "env_steps_total": 1800000000,
+      "git_rev": "e7f5b4fac0b88d34ff133f7bab2a5b90e7afbdff",
+      "git_dirty": false
+    }
+  },
+  "finished": "2026-11-26T15:10:50"
+}

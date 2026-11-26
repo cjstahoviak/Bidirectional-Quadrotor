@@ -181,8 +181,8 @@ base task's reward, observation and evaluation. A run directory is
 
 All six phases are built and gated. Nine experiments, numbered by kind
 (D39), all to one protocol: six α levels, ten seeds, 30 M and 100 M steps
-per run. E1–E5 and E7–E9 have been run and read; **E6 (SAC, TD3) is
-training** and is the one section of RESULTS/CONCLUSIONS still to write.
+per run. Everything has been run and read except **E6 (SAC, TD3) at
+100 M, which is training**; its sections report 30 M only.
 `docs/CONCLUSIONS.md` carries the reading.
 
 **The headline is a null.** At TWR 4, on six task families, learned
@@ -221,7 +221,14 @@ signature below the outcome. Per experiment:
   to 2–3 m/s for the 0.2 m capture radius and sit 2–3× off the
   acceleration bound; the curves still rise at 100 M and the seed spread
   is the dominant variance.
-- **E6** (SAC, TD3): training.
+- **E6** (SAC, TD3), 30 M only so far: null on hover for both and on
+  track for TD3; SAC tracks worse at every α > 0. Intercept is not
+  learned at 30 M and capture rises with α (TD3 77% → 94%, +17.6 points
+  [9, 26]): the α = 0 runs learn faster, peak mid-budget and regress,
+  while the α > 0 runs climb slowly and steadily; PPO shows no such
+  ordering. C4, not a converged capability difference. At α = 0 half the
+  action range is dead and the off-policy actors chatter in it. **The
+  100 M run is training.**
 - **E7** (matched authority): no outcome favours reverse authority. At
   100 M the all-forward vehicle captures 0.19 s sooner (0.75 vs 0.97 s,
   monotone across the six levels) at the same capture rate and twice the
@@ -263,13 +270,14 @@ python -m pytest -m "not slow"                                  # ~2 min, expect
 systemctl --user is-active bdquad-pipeline; tail -3 results/run_all.log   # is E6 still training?
 ```
 
-1. **Read E6 when it finishes** (`e6_algorithms_30m`, then `_100m`):
-   `readout_series.py --sweep e6 --budget 30`, `plot_sweep.py --sweep e6
-   --budget 30 --algo sac` (and `td3`), then write its section in
-   RESULTS and CONCLUSIONS, the cross-cutting findings that wait on it,
-   and D39's measured paragraph. Questions it answers: is the null
-   PPO-specific, and does an off-policy learner gain from the larger
-   envelope on intercept before or after the task is learned?
+1. **Read E6 at 100 M when it finishes** (`e6_algorithms_100m`):
+   `readout_series.py --sweep e6 --budget 100`, `plot_sweep.py --sweep e6
+   --budget 100`, then add it to E6's section in RESULTS and CONCLUSIONS
+   and to the findings that wait on it. The question: once SAC and TD3
+   have learned intercept, is anything left of their 30 M gain from
+   reverse authority, and do the α = 0 runs recover from their mid-run
+   regression? Draw figures only through `plot_sweep.py` (it compacts the
+   780 000-point curves); loading them raw takes the machine's memory.
 2. **Decide what the paper claims** (`docs/CONCLUSIONS.md`): the data
    supports "no measurable gain at TWR 4 across six task families, at two
    budgets and under two mechanisms, with the envelope used and paid for

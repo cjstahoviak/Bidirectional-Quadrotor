@@ -553,11 +553,83 @@ controller three times slower again.
 
 *Is the answer specific to PPO?* SAC and TD3 on E1's three tasks; 2
 algorithms × 3 tasks × 6 α × 10 seeds, at the same two budgets as PPO.
-Runs `e6_algorithms_30m` and `e6_algorithms_100m`.
+Runs `e6_algorithms_30m` and `e6_algorithms_100m`; headline
+`figures/e6_algorithms_30m.png` (one line per algorithm), a figure family
+per algorithm under `figures/e6_algorithms_30m/sac/` and `td3/`.
 
-**Training as this is written.** Both runs are in progress under the
-uniform protocol; this section is written when they finish. The earlier
-three-α runs at 7–27 M steps were removed with the renumbering (D39).
+**The 100 M run is training as this is written**; this section reports
+30 M.
+
+### 30 M
+
+IQM over seeds; PPO's row is E1's at the same budget:
+
+| task | algo | metric | α = 0 | 0.15 | 0.3 | 0.5 | 0.75 | 1.0 | Δ(1−0) |
+|---|---|---|---|---|---|---|---|---|---|
+| hover | SAC | return | 1379 | 1380 | 1360 | 1373 | 1384 | 1386 | −24 [−76, +17] |
+| hover | TD3 | return | 1374 | 1373 | 1376 | 1388 | 1362 | 1378 | +5 [−10, +19] |
+| hover | PPO | return | 1396 | 1412 | 1407 | 1412 | 1409 | 1408 | +8 [−5, +20] |
+| track | SAC | settled error | 0.18 m | 0.26 | 0.27 | 0.41 | 0.32 | 0.30 | +0.15 [+0.07, +0.24] |
+| track | TD3 | settled error | 0.24 m | 0.22 | 0.30 | 0.31 | 0.24 | 0.28 | +0.03 [−0.10, +0.13] |
+| intercept | SAC | capture | 40.3% | 47.7% | 47.6% | 55.5% | 44.6% | 65.3% | +17.8 pp [−4.2, +35.7] |
+| intercept | TD3 | capture | 76.5% | 79.6% | 86.5% | 92.0% | 91.1% | 93.6% | +17.6 pp [+9.0, +25.7] |
+| intercept | PPO | capture | 86.4% | 85.1% | 85.9% | 88.5% | 85.3% | 89.5% | +8.0 pp [−2.2, +20.1] |
+
+**Hover is learned, less precisely than by PPO, and is flat in α.**
+Settled error is 13–26 cm against PPO's 3–5 cm; crash rates are
+0.06–0.46%. The one contrast excluding zero is TD3's crash rate, a tenth
+of a point lower at α = 1.
+
+**Track: flat for TD3; SAC is worse at every α > 0.** SAC's settled
+error is 0.18 m at α = 0 and 0.26–0.41 m at the five levels with reverse
+authority, each paired contrast excluding zero, and its return is 37–65
+lower. It is a step between α = 0 and the rest, not a slope.
+
+**Intercept is not learned at 30 M, and capture rises with α.** SAC
+captures 40–65% with single seeds from 14% to 100%; TD3 captures 77–94%,
+with every contrast from α = 0.3 up excluding zero. Both reverse rotors
+on a quarter to a third of rotor-steps (PPO: 4–6%), to −0.9 ω_max, and
+SAC spends 27% more rotor power doing it.
+
+**What the intercept contrast is made of** (`td3/training_curves.png`;
+training capture rate, mean over seeds):
+
+| | at 3 M | at 15 M | at 30 M |
+|---|---|---|---|
+| TD3, α = 0 | 20.7% | 88.1% | 78.5% |
+| TD3, α = 1 | 9.4% | 75.1% | 93.5% |
+| SAC, α = 0 | 30.7% | 57.8% | 46.4% |
+| SAC, α = 1 | 13.8% | 48.7% | 63.6% |
+| PPO, α = 0 | 0.1% | 46.9% | 81.6% |
+| PPO, α = 1 | 0.1% | 45.7% | 86.3% |
+
+The unidirectional off-policy runs learn *faster*, by 11–17 points at
+3 M (CIs excluding zero), peak near the middle of the budget and then
+fall back; the runs with reverse authority climb more slowly and are
+still climbing at the end. The end-of-budget contrast is where two
+differently shaped curves happen to be at 30 M. PPO's curves have no α
+ordering at any point, in this run or in its 100 M one.
+
+**At α = 0 the off-policy actors chatter.** Half the action range is
+dead there: every negative action commands a stopped rotor (D7). The
+action rate `|Δa|²` at α = 0 is 2–9 times that at any α > 0 — TD3 on
+track 0.99 against 0.10–0.15, on hover 0.27 against 0.08–0.12; SAC on
+hover 0.078 against 0.030–0.040 — and flat across the α > 0 levels. PPO's
+is 0.001 at every α.
+
+### Reading
+
+- **Where SAC and TD3 learn the task, the null holds**, with one
+  exception against reverse authority: SAC tracks worse with any of it.
+- **On intercept the off-policy learners are a training-dynamics result
+  (C4), not a capability one.** With reverse authority they learn more
+  slowly and more steadily; without it they learn fast and then regress.
+  Whether the vehicles differ once both have converged is the 100 M
+  run's question; PPO's answer on the same task is that they do not.
+- **The α = 0 action space is not neutral for every learner.** A dead
+  half-range costs PPO nothing measurable and leaves the off-policy
+  actors wandering in it. It is a candidate for why the unidirectional
+  runs regress, not an established cause.
 
 ---
 
@@ -760,7 +832,7 @@ rather than 30 M as undertrained.
 
 ## Synthesis
 
-E6 is not in this synthesis yet.
+E6 enters at 30 M only; its 100 M run is training.
 
 1. **Outcomes are flat in α at both budgets** on hover, intercept,
    waypoints, upset recovery, impulse rejection and the tracked E2 level;
@@ -784,10 +856,12 @@ E6 is not in this synthesis yet.
    constant (E7) the all-forward vehicle captures 0.19 s sooner in a
    0.75 s capture and crashes less on hover at 100 M; nothing favours the
    vehicle that traded forward thrust for reverse.
-6. **Training dynamics.** PPO on the E2 levels it cannot solve trains
-   less stably with the larger envelope. The all-forward matched vehicle
-   learns hover later than the others. A handful of hover runs never
-   learn at 30 M and almost all do at 100 M.
+6. **Training dynamics cut both ways.** PPO on the E2 levels it cannot
+   solve trains less stably with the larger envelope, and SAC tracks
+   worse with any reverse authority. On intercept at 30 M, SAC and TD3
+   learn more slowly and more steadily with it and end the budget ahead.
+   The all-forward matched vehicle learns hover later than the others. A
+   handful of hover runs never learn at 30 M and almost all do at 100 M.
 7. **Budget is not monotone.** Hover, E3, E4 and E2's low level converge
    or improve at 100 M; intercept is not converged at 30 M; track
    degrades at 100 M at every α under the budget-relative learning-rate
@@ -805,6 +879,7 @@ policies gain nothing measurable in outcome from reverse-thrust
 authority; they use it, pay for it where they use it heavily, and show
 its physical signature at a few tens of percent of a sub-outcome quantity
 (the upward overshoot) where the physics puts it. C3 is not supported;
-C5 holds in the null sense; C4 holds for PPO in the negative direction;
+C5 holds in the null sense; C4 holds in both directions depending on the
+learner;
 C1′ survives as a direction, seen in E4's upward kicks and E2's 3 g
 level, not as a knee.

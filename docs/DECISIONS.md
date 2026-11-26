@@ -1024,7 +1024,10 @@ power cost on intercept (the power contrast covers zero at both 30 M and
 100 M) and a description of captures as flown with three reversed rotors
 (over all captures at α = 1, a rotor goes below −0.5 ω_max before 22% of
 them at 100 M). *E8's agreement check holds*: at α = 0 and α = 1 the
-blade and rate cells are identical seed for seed at both budgets. E6 was still training when this was written.
+blade and rate cells are identical seed for seed at both budgets. *E6 at the PPO budgets is affordable*: at 20 runs per compiled call a
+cell of 60 runs takes 41–47 minutes at 30 M on an otherwise idle GPU, so
+the whole experiment is about 4.5 h at 30 M and 14 h at 100 M. E6's 100 M
+run was still training when this was written.
 
 *An operational failure worth recording.* For the PPO stages of this run
 two copies of the pipeline trained side by side on one `results/`

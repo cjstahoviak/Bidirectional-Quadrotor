@@ -24,8 +24,9 @@ nothing measurable in outcome from reverse-thrust authority.
 - **Forward thrust is what the tasks use.** With total thrust authority held
   constant, the vehicle that keeps all of it forward intercepts 0.19 s sooner
   (0.75 against 0.97 s) at the same capture rate and hovers at least as well.
-- **The null is robust.** It holds at two training budgets and under two
-  actuator mechanisms. The SAC and TD3 runs are still training.
+- **The null is robust.** It holds at two training budgets, under two
+  actuator mechanisms, and for SAC and TD3 on the tasks they learn at 30 M.
+  Their 100 M run is still training.
 
 ![α sweep on hover, track and intercept](docs/figures/e1_tasks_30m.png)
 
@@ -63,7 +64,7 @@ answer an artifact of the setup?
 
 | | What it changes | Answer |
 |---|---|---|
-| **E6** | the learning algorithm: SAC and TD3 instead of PPO | training |
+| **E6** | the learning algorithm: SAC and TD3 instead of PPO | null where the task is learned; unconverged intercept favours α > 0 at 30 M (100 M training) |
 | **E7** | total thrust held constant | no outcome favours reverse thrust; all-forward captures 0.19 s sooner |
 | **E8** | how a rotor reverses: two actuator mechanisms | same null under both |
 
