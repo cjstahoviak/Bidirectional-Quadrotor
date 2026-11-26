@@ -18,7 +18,7 @@ no external encoder.
 
 Usage::
 
-    python scripts/render_sweep.py --sweep e1a --out results [--tasks hover]
+    python scripts/render_sweep.py --sweep e1 --budget 30 --out results [--tasks hover]
 """
 
 from __future__ import annotations
@@ -35,12 +35,9 @@ from bdquad.dynamics.params import hover_omega
 from bdquad.dynamics.quaternion import q2R
 from bdquad.dynamics.rigidbody import P, Q, V, WR
 from bdquad.experiments import (
-    E1A, E1B, E2, E3, E5, E6, E7, E8, load_policies, make_algo, make_env,
-    make_env_params,
+    SWEEPS, load_policies, make_algo, make_env, make_env_params, run_name,
 )
 
-SWEEPS = {"e1a": E1A, "e1b": E1B, "e2": E2, "e3": E3, "e5": E5, "e6": E6,
-          "e7": E7, "e8": E8}
 BLUE, RED, ORANGE, INK, INK2 = "#2a78d6", "#d64a2a", "#eb6834", "#0b0b0b", "#52514e"
 
 
@@ -214,8 +211,9 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--sweep", required=True, choices=list(SWEEPS))
     ap.add_argument("--out", default="results")
-    ap.add_argument("--name", default=None,
-                    help="sweep directory name override (e.g. e8_waypoints_100m)")
+    ap.add_argument("--budget", required=True, type=int,
+                    help="training budget of the run, in millions of steps "
+                         "(30 or 100)")
     ap.add_argument("--tasks", nargs="*", default=None,
                     help="default: every task in the sweep's cells")
     ap.add_argument("--algo", default="ppo")
@@ -232,7 +230,7 @@ def main() -> int:
     args = ap.parse_args()
 
     spec = SWEEPS[args.sweep]
-    sweep_dir = pathlib.Path(args.out) / (args.name or spec.name)
+    sweep_dir = pathlib.Path(args.out) / run_name(spec, args.budget * 1_000_000)
     out_dir = sweep_dir / "renders"
     tag = "matched" if args.authority == "matched" else "free"
     matched = tag == "matched"

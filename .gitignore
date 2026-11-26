@@ -225,8 +225,8 @@ results/*
 results/*/*
 !results/*/summary.json
 !results/*/manifest.json
-!results/*/classical*.json
-!results/*/e4_robustness.json
+!results/*/e9_robustness.json
+!results/classical/*.json
 # ...except the phase-6 pipeline check's reduced runs
 results/*_reduced/
 

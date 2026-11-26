@@ -13,7 +13,7 @@ original only in env count and metric set, not in protocol.
 
 Usage::
 
-    python scripts/reeval_sweep.py --sweep e1a --out results [--eval-envs 4096]
+    python scripts/reeval_sweep.py --sweep e1 --budget 30 --out results [--eval-envs 4096]
 """
 
 from __future__ import annotations
@@ -29,10 +29,8 @@ from bdquad.algos.ppo import evaluate
 from bdquad.dynamics.actuators import hover_action
 from bdquad.dynamics.params import hover_omega
 from bdquad.experiments import (
-    E1A, E1B, E2, E3, E5, load_policies, make_algo, make_env, make_env_params,
+    SWEEPS, load_policies, make_algo, make_env, make_env_params, run_name,
 )
-
-SWEEPS = {"e1a": E1A, "e1b": E1B, "e2": E2, "e3": E3, "e5": E5}
 
 
 def reeval_cell(npz_path: pathlib.Path, eval_envs: int, hist_bins: int):
@@ -80,15 +78,19 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--sweep", required=True, choices=list(SWEEPS))
     ap.add_argument("--out", default="results")
+    ap.add_argument("--budget", required=True, type=int,
+                    help="training budget of the run, in millions of steps "
+                         "(30 or 100)")
     ap.add_argument("--eval-envs", type=int, default=4096)
     ap.add_argument("--hist-bins", type=int, default=40)
     args = ap.parse_args()
 
-    sweep_dir = pathlib.Path(args.out) / SWEEPS[args.sweep].name
+    name = run_name(SWEEPS[args.sweep], args.budget * 1_000_000)
+    sweep_dir = pathlib.Path(args.out) / name
     cells = sorted(sweep_dir.glob("*.npz"))
     if not cells:
         raise SystemExit(f"no cells in {sweep_dir}")
-    print(f"[{SWEEPS[args.sweep].name}] re-evaluating {len(cells)} cells")
+    print(f"[{name}] re-evaluating {len(cells)} cells")
     for f in cells:
         reeval_cell(f, args.eval_envs, args.hist_bins)
     return 0

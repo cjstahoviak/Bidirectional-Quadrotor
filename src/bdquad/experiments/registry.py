@@ -75,7 +75,7 @@ def make_env(task: str) -> QuadEnv:
 
 
 def matched_authority_omega_max(alpha: float, base_act) -> float:
-    """E2: per-rotor thrust ceiling scaled so the total envelope span
+    """E7: per-rotor thrust ceiling scaled so the total envelope span
     ``T_max * (1 + alpha)`` is constant, anchored at the default for
     alpha = 1. Isolates *sign flexibility* from *total force*."""
     t_max_default = float(base_act.ct_fwd) * float(base_act.omega_max) ** 2
@@ -83,7 +83,7 @@ def matched_authority_omega_max(alpha: float, base_act) -> float:
     return float(jnp.sqrt(t_max / base_act.ct_fwd))
 
 
-#: Task variants by name. ``demand{X}g`` is E5's track-demand variant: peak
+#: Task variants by name. ``demand{X}g`` is E2's track-demand variant: peak
 #: reference acceleration X g on every axis (DESIGN section 7), with the
 #: frequency range raised to 3-6 rad/s so amplitudes stay under ~3 m and
 #: speeds under ~10 m/s at 3 g (amplitude = a/omega^2, speed = a/omega).
@@ -97,7 +97,7 @@ def demand_of(variant: str) -> float | None:
     return float(m.group(1)) if m else None
 
 
-#: ``upset{deg}``: E6's initial-state severity (D37). Tilt is uniform in
+#: ``upset{deg}``: E3's initial-state severity (D37). Tilt is uniform in
 #: [0, max_tilt] as everywhere else (InitBounds), so the level is the
 #: worst case; body-rate and velocity scatter widen with it. The plain
 #: hover cell (57 degrees, 1 rad/s, 0.5 m/s) is the series' reference.
@@ -106,7 +106,7 @@ UPSET_LEVELS = {
     "upset180": dict(max_tilt=math.pi, rate_scale=5.0, vel_scale=3.0),
 }
 
-#: ``impulse{dv}``: E7's impulse severity (D37), ``dv`` in m/s; the body-rate
+#: ``impulse{dv}``: E4's impulse severity (D37), ``dv`` in m/s; the body-rate
 #: impulse is ``IMPULSE_RATE_PER_DV * dv`` rad/s, so one number is the axis.
 _IMPULSE = re.compile(r"impulse(\d+(?:\.\d+)?)")
 IMPULSE_RATE_PER_DV = 2.0
@@ -150,9 +150,12 @@ def make_env_params(
 ):
     p = task_env_params(task, alpha=alpha, mechanism=mechanism)
     if matched_authority:
+        # The ceiling changes with alpha; costs and observations keep the
+        # default ceiling as their scale so they stay comparable (D40).
         p = p.replace(
             act=p.act.replace(
-                omega_max=matched_authority_omega_max(alpha, p.act)
+                omega_max=matched_authority_omega_max(alpha, p.act),
+                omega_ref=p.act.omega_max,
             )
         )
     return apply_variant(p, variant)

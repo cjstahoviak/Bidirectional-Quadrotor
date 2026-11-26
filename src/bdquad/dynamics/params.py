@@ -75,6 +75,13 @@ class ActuatorParams:
     mechanism: Mechanism = struct.field(pytree_node=False, default="blade")
 
     omega_max: float = 2549.0  # rad/s; thrust-to-weight ~4 at the defaults
+    #: Rotor rate that normalises the reward's power proxy, the observation's
+    #: rotor block and the evaluator's power metric, when it must differ from
+    #: ``omega_max``. ``None`` (the default) means ``omega_max``. Matched
+    #: authority (E7) changes the ceiling itself with alpha, and sets this to
+    #: the default ceiling so the cost and the policy input are not rescaled
+    #: by the factor under study (D40).
+    omega_ref: float | None = None
     ct_fwd: float = 1.51e-6
     cq_fwd: float = 2.37e-8
     tau_motor: float = 0.03  # first-order rotor lag [s]
@@ -88,6 +95,11 @@ class ActuatorParams:
     def thrust_max(self) -> float:
         """Peak *forward* thrust of a single rotor [N]."""
         return self.ct_fwd * self.omega_max**2
+
+    @property
+    def omega_norm(self):
+        """Rotor rate that costs and observations are normalised by."""
+        return self.omega_max if self.omega_ref is None else self.omega_ref
 
 
 def omega_for_thrust(thrust: Array, act: ActuatorParams) -> Array:
@@ -121,5 +133,5 @@ def alpha_config(
 
 UNIDIRECTIONAL = 0.0
 FULLY_BIDIRECTIONAL = 1.0
-#: alpha levels for the main sweep (experiment E1a in docs/DESIGN.md).
+#: The six alpha levels every experiment sweeps (docs/DESIGN.md section 9).
 ALPHA_SWEEP = (0.0, 0.15, 0.3, 0.5, 0.75, 1.0)

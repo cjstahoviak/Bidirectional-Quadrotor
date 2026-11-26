@@ -11,7 +11,9 @@ Design notes (DESIGN.md section 4.3, DECISIONS.md D12):
   statistics. Running statistics would differ across alpha configurations and
   become a confound in the very comparison the study makes; fixed scales are
   identical across alpha by construction. The scales used (``POS_SCALE``,
-  ``VEL_SCALE``, the rate bound, omega_max) are all alpha-independent.
+  ``VEL_SCALE``, the rate bound, the rotor reference rate) are all
+  alpha-independent: rotor rates are divided by ``act.omega_norm``, which is
+  the default ceiling even where matched authority changes the ceiling (D40).
   ``POS_SCALE`` is deliberately *not* the arena radius (D34): the arena is a
   divergence guard and may change without altering what the policy sees.
 """
@@ -48,7 +50,7 @@ def observe(x: Array, prev_action: Array, task_state, params: EnvParams) -> Arra
             ev / VEL_SCALE,
             R.reshape(9),
             x[WB] / params.term.rate,
-            x[WR] / params.act.omega_max,
+            x[WR] / params.act.omega_norm,
             prev_action,
         ]
     )

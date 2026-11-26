@@ -1,4 +1,4 @@
-"""Compare two runs of the same sweep cell-by-cell (e.g. E1a at two
+"""Compare two runs of the same sweep cell-by-cell (e.g. E1 at two
 training budgets). Same alphas, same seeds, same PRNGKeys, so the
 difference is paired per (alpha, seed) and reported with a paired bootstrap
 CI; the within-run alpha=1 vs alpha=0 contrast is shown for both runs so the
@@ -6,8 +6,8 @@ question "did the change move the alpha effect?" is answered directly.
 
 Usage::
 
-    python scripts/compare_sweeps.py results/e1a_alpha_sweep \\
-        results/e1a_alpha_sweep_100m --label-a "30 M" --label-b "100 M"
+    python scripts/compare_sweeps.py results/e1_tasks_30m \\
+        results/e1_tasks_100m --label-a "30 M" --label-b "100 M"
 """
 
 from __future__ import annotations

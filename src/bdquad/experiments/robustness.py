@@ -1,4 +1,4 @@
-"""E4: eval-only robustness of trained policies (no training).
+"""E9: eval-only robustness of trained policies (no training).
 
 Three perturbations, applied at evaluation time to policies trained nominal:
 

@@ -91,7 +91,7 @@ def pursuit_reward(x, action, prev_action, ts, crash, captured, params) -> Array
     closing = jnp.dot(ep, v_rel) / jnp.maximum(dist, 1e-6)
 
     da = action - prev_action
-    power = jnp.sum(jnp.abs(x[WR]) ** 3) / (4.0 * params.act.omega_max**3)
+    power = jnp.sum(jnp.abs(x[WR]) ** 3) / (4.0 * params.act.omega_norm**3)
 
     return (
         cfg.w_prox * jnp.exp(-(dist**2) / cfg.prox_sigma**2)

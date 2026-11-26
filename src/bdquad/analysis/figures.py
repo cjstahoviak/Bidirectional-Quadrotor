@@ -28,7 +28,7 @@ __all__ = [
     "load_cells", "training_curves", "time_to_threshold", "seed_strips",
     "metric_grid", "paired_contrasts", "envelope_usage", "rotor_histograms",
     "baseline_comparison", "demand_sweep", "classical_demand",
-    "waypoints_figure", "variant_series", "E6_METRICS", "E7_METRICS",
+    "waypoints_figure", "variant_series", "UPSET_METRICS", "IMPULSE_METRICS",
     "all_figures",
 ]
 
@@ -83,12 +83,12 @@ FRACTIONS = {"crash_frac", "success_frac", "rev_frac", "sat_lo_frac",
              "inverted_frac", "infeasible_frac", "imp_crash_down",
              "imp_crash_level", "imp_crash_up"}
 
-#: E6 (upset recovery) and E7 (impulse) series panels, in reading order
-E6_METRICS = ("recovered_frac", "settle_time_mean", "alt_lost_mean",
+#: E3 (upset recovery) and E4 (impulse) series panels, in reading order
+UPSET_METRICS = ("recovered_frac", "settle_time_mean", "alt_lost_mean",
               "alt_lost_p90", "crash_frac", "crash_at_3m", "return_iqm",
               "tilt_max_mean", "inverted_frac", "rev_frac", "sat_lo_frac",
               "power_mean")
-E7_METRICS = ("return_iqm", "crash_frac", "recovered_frac", "settle_time_mean",
+IMPULSE_METRICS = ("return_iqm", "crash_frac", "recovered_frac", "settle_time_mean",
               "imp_settle_down", "imp_settle_level", "imp_settle_up",
               "imp_excursion_down", "imp_excursion_level", "imp_excursion_up",
               "imp_crash_down", "imp_crash_level", "imp_crash_up",
@@ -100,7 +100,7 @@ E7_METRICS = ("return_iqm", "crash_frac", "recovered_frac", "settle_time_mean",
 def load_cells(sweep_dir, algo="ppo", mechanism="blade", authority="free"):
     """label -> npz contents for the cells matching (algo, mechanism,
     authority), in canonical task order. The label is the task name, or
-    ``task:variant`` for variant cells (E5's ``track:demand2g``)."""
+    ``task:variant`` for variant cells (E2's ``track:demand2g``)."""
     from ..experiments.sweep import parse_cell_key
 
     out = {}
@@ -455,7 +455,7 @@ def demand_sweep(cells, out_path, twr=4.0,
                           "err_rms_feasible", "return_iqm", "tilt_max_mean",
                           "inverted_frac", "rev_frac", "sat_hi_frac",
                           "power_mean")):
-    """E5's headline: one line per demand level, x = alpha, with the
+    """E2's headline: one line per demand level, x = alpha, with the
     predicted knee alpha* = (a_req/g - 1)/TWR drawn as a dashed vertical in
     the level's colour. ``cells`` labels must be ``track:demand{X}g``."""
     from ..experiments.registry import demand_of
@@ -493,7 +493,7 @@ def demand_sweep(cells, out_path, twr=4.0,
             ax.legend(title="peak demand", fontsize=8, frameon=False)
     for j in range(n, nrow * ncol):
         axes[j // ncol, j % ncol].set_axis_off()
-    fig.suptitle(r"E5 demand sweep: dashed = predicted knee "
+    fig.suptitle(r"E2 demand sweep: dashed = predicted knee "
                  r"$\alpha^* = (a_{req}/g - 1)/\mathrm{TWR}$; IQM over seeds, 95% CI",
                  fontsize=11, color=INK2)
     return _save(fig, out_path)
@@ -538,7 +538,7 @@ def classical_demand(rows, out_path, twr=4.0,
 
 
 def waypoints_figure(cells, out_path, window=15):
-    """E8's headline: waypoints per episode vs alpha with the seeds shown,
+    """E5's headline: waypoints per episode vs alpha with the seeds shown,
     the paired contrast against alpha = 0, segment time split by segment
     elevation (the downward bin is where reverse authority can act; the
     others are controls), capture speed, the captures-per-episode training
@@ -633,7 +633,7 @@ def waypoints_figure(cells, out_path, window=15):
     ax.set_ylim(bottom=0)
     ax.legend(fontsize=8, frameon=False)
 
-    fig.suptitle("E8 waypoints: still target that teleports on capture; "
+    fig.suptitle("E5 waypoints: still target that teleports on capture; "
                  "IQM over seeds with 95% CI", fontsize=11, color=INK2)
     return _save(fig, out_path)
 
@@ -648,7 +648,7 @@ def _variant_level(label):
 
 def variant_series(cells, out_path, metrics, title, ncol=3):
     """One line per cell (variant level) against alpha, one panel per
-    metric: the E6/E7 view, with the base cell drawn as the reference."""
+    metric: the E3/E4 view, with the base cell drawn as the reference."""
     plt = _plt()
     labels = sorted(cells, key=_variant_level)
     cols = plt.cm.plasma(np.linspace(0.1, 0.85, len(labels)))
@@ -695,12 +695,12 @@ def all_figures(sweep_dir, fig_dir, baseline_rows=None, **cell_filter):
         paths.append(waypoints_figure(cells, fig_dir / "waypoints.png"))
     if any(":upset" in k for k in cells):
         paths.append(variant_series(
-            cells, fig_dir / "upset_series.png", E6_METRICS,
-            "E6 upset recovery: hover from widened initial states"))
+            cells, fig_dir / "upset_series.png", UPSET_METRICS,
+            "E3 upset recovery: hover from widened initial states"))
     if any(":impulse" in k for k in cells):
         paths.append(variant_series(
-            cells, fig_dir / "impulse_series.png", E7_METRICS,
-            "E7 impulse severity: one velocity + body-rate impulse per episode"))
+            cells, fig_dir / "impulse_series.png", IMPULSE_METRICS,
+            "E4 impulse severity: one velocity + body-rate impulse per episode"))
     paths += [
         training_curves(cells, fig_dir / "training_curves.png"),
         time_to_threshold(cells, fig_dir / "time_to_threshold.png"),

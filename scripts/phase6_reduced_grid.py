@@ -2,7 +2,7 @@
 
 Four parts, in order of what they de-risk:
 
-1. **E1a-reduced** -- hover x PPO x alpha {0, 0.5, 1} x 3 seeds at 30% budget,
+1. **E1-reduced** -- hover x PPO x alpha {0, 0.5, 1} x 3 seeds at 30% budget,
    through the real sweep driver, summarised with the real statistics, drawn
    with the real figure code. This is the pipeline the GPU machine runs at
    full scale; only the spec differs.
@@ -11,9 +11,9 @@ Four parts, in order of what they de-risk:
    *unidirectional* vehicle can actually learn each task under them before
    the full grid is spent. Hover comes from part 1; track and intercept get
    single-seed direction probes.
-3. **E2-reduced smoke** -- the matched-authority compile path (static
+3. **E7-reduced smoke** -- the matched-authority compile path (static
    per-alpha hover bias) runs end to end.
-4. **E4 smoke** -- the robustness evaluations run on part 1's trained
+4. **E9 smoke** -- the robustness evaluations run on part 1's trained
    policies, previewing the rotor-failure-vs-alpha comparison.
 
 Gate criteria are mechanical (files exist, everything finite, alpha = 0
@@ -35,8 +35,8 @@ from bdquad.analysis import alpha_curves, summarize_sweep
 from bdquad.dynamics.actuators import hover_action
 from bdquad.dynamics.params import hover_omega
 from bdquad.experiments import (
-    E1A,
-    E2,
+    E1,
+    E7,
     load_policies,
     make_algo,
     make_env,
@@ -74,9 +74,9 @@ def main() -> int:
     args = ap.parse_args()
     failures: list[str] = []
 
-    # ------------------------------------------------- 1. E1a-reduced sweep
+    # ------------------------------------------------- 1. E1-reduced sweep
     spec = reduced(
-        E1A, alphas=(0.0, 0.5, 1.0), n_seeds=3, scale=0.3, chunk_size=9
+        E1, alphas=(0.0, 0.5, 1.0), n_seeds=3, scale=0.3, chunk_size=9
     )
     spec = spec.__class__(**{**spec.__dict__, "cells": (spec.cells[0],)})  # hover only
     out = run_sweep(spec, args.out)
@@ -136,8 +136,8 @@ def main() -> int:
         if r["last_q"] <= r["first_q"]:
             failures.append(f"alpha=0 {task} shows no learning direction")
 
-    # ------------------------------------------------- 3. E2-reduced smoke
-    e2 = reduced(E2, alphas=(0.0, 1.0), n_seeds=1, scale=0.05)
+    # ------------------------------------------------- 3. E7-reduced smoke
+    e2 = reduced(E7, alphas=(0.0, 1.0), n_seeds=1, scale=0.05)
     e2 = e2.__class__(**{**e2.__dict__, "cells": (e2.cells[0],)})
     out2 = run_sweep(e2, args.out)
     d2 = np.load(out2 / "hover__ppo__blade__matched.npz")
@@ -146,7 +146,7 @@ def main() -> int:
     print(f"\nE2 smoke (matched authority, 5% budget): eval return by alpha "
           f"{np.round(d2['eval_return_mean'][:, 0], 0)}")
 
-    # --------------------------------------------------------- 4. E4 smoke
+    # --------------------------------------------------------- 4. E9 smoke
     print("\nE4 smoke -- perturbed evaluation of the reduced-grid policies:")
     pol = load_policies(out / "hover__ppo__blade__free_policies.msgpack")
     env = make_env("hover")
@@ -170,7 +170,7 @@ def main() -> int:
                       ("nominal", "wind_2ms", "mass_p20", "rotor_out"))
         print(f"  alpha={aval:3.1f} " + row)
         if not all(np.isfinite(v["return_mean"]) for v in pert.values()):
-            failures.append(f"E4 produced non-finite values at alpha={aval}")
+            failures.append(f"E9 produced non-finite values at alpha={aval}")
 
     # ------------------------------------------------------------- verdict
     if failures:

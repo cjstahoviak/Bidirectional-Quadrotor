@@ -112,11 +112,11 @@ class TrackConfig:
     amp_max: float = 1.2
     omega_min: float = 0.3  # rad/s
     omega_max: float = 2.0
-    #: Demand variant (E5, D35). ``a_req > 0`` [m/s^2] keeps the drawn
+    #: Demand variant (E2, D35). ``a_req > 0`` [m/s^2] keeps the drawn
     #: amplitudes as *shape* but rescales each axis so its peak acceleration
     #: over the horizon equals ``a_req`` exactly, and orients the vertical
     #: axis so its extreme is *downward* -- the direction a unidirectional
-    #: vehicle cannot follow beyond 1 g. ``0`` is the E1a reference.
+    #: vehicle cannot follow beyond 1 g. ``0`` is the E1 reference.
     a_req: float = 0.0
 
 
@@ -166,7 +166,7 @@ class WaypointsConfig:
 
 @struct.dataclass
 class ImpulseConfig:
-    """One isotropic wrench impulse per episode (E7, D37).
+    """One isotropic wrench impulse per episode (E4, D37).
 
     At a step drawn uniformly in ``[t_min, t_max]`` seconds the velocity
     jumps by ``dv`` along a random unit vector and the body rate by

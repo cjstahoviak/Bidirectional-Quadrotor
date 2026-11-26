@@ -220,7 +220,7 @@ def test_batched_random_rollout_is_clean(task, name, alpha):
     assert int(t_after[done].max(initial=0)) == 0
 
 
-# ------------------------------------------------------- track demand (E5)
+# ------------------------------------------------------- track demand (E2)
 
 def _demand_params(g):
     from bdquad.experiments import make_env_params

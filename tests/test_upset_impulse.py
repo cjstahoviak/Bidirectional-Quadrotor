@@ -1,4 +1,4 @@
-"""E6/E7 (D37): the upset variants widen the initial state and nothing
+"""E3/E4 (D37): the upset variants widen the initial state and nothing
 else; the impulse lands once, with the configured magnitude, from draws
 that are reproducible, isotropic, alpha-independent, and that leave the
 pre-existing initial-state streams untouched; evaluate stratifies the
@@ -121,16 +121,16 @@ def test_impulse_draws_are_reproducible_isotropic_and_alpha_independent():
 
 
 def test_impulse_variant_registry_and_specs():
-    from bdquad.experiments import E6, E7
+    from bdquad.experiments import E3, E4
     assert impulse_of("impulse4") == 4.0 and impulse_of("impulse2.5") == 2.5
     assert impulse_of("") is None and impulse_of("impulse") is None
     p = apply_variant(task_env_params("hover"), "impulse6")
     assert p.impulse.dv == 6.0 and p.impulse.domega == IMPULSE_RATE_PER_DV * 6.0
     c = Cell("hover", "ppo", variant="impulse4")
     assert parse_cell_key(cell_key(c))["variant"] == "impulse4"
-    assert [c.variant for c in E6.cells] == ["", "upset120", "upset180"]
-    assert [c.variant for c in E7.cells] == ["", "impulse2", "impulse4", "impulse6"]
-    assert len(E6.alphas) == len(E7.alphas) == 6
+    assert [c.variant for c in E3.cells] == ["", "upset120", "upset180"]
+    assert [c.variant for c in E4.cells] == ["", "impulse2", "impulse4", "impulse6"]
+    assert len(E3.alphas) == len(E4.alphas) == 6
 
 
 def test_evaluate_stratifies_recovery_by_impulse_direction():

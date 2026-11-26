@@ -1,6 +1,6 @@
 """Draw the diagnostic figure family for a finished sweep.
 
-Writes ``docs/figures/<sweep_name>/*.png``: training curves, time-to-
+Writes ``docs/figures/<run_name>/*.png``: training curves, time-to-
 threshold, per-seed strips, the full metric grid, paired contrasts against
 alpha = 0, envelope usage, rotor-rate histograms, and (with ``--baseline``)
 the learned hover row against the classical baseline evaluated at every
@@ -8,7 +8,7 @@ alpha of the sweep with the same env count.
 
 Usage::
 
-    python scripts/plot_sweep.py --sweep e1a --out results --baseline
+    python scripts/plot_sweep.py --sweep e1 --budget 30 --out results --baseline
 """
 
 from __future__ import annotations
@@ -41,15 +41,14 @@ def baseline_rows(alphas, eval_envs: int):
 
 def main() -> int:
     from bdquad.analysis.figures import all_figures, load_cells
-    from bdquad.experiments import E1A, E1B, E2, E3, E5, E6, E7, E8
+    from bdquad.experiments import SWEEPS as sweeps, run_name
 
-    sweeps = {"e1a": E1A, "e1b": E1B, "e2": E2, "e3": E3, "e5": E5, "e6": E6,
-              "e7": E7, "e8": E8}
     ap = argparse.ArgumentParser()
     ap.add_argument("--sweep", required=True, choices=list(sweeps))
     ap.add_argument("--out", default="results")
-    ap.add_argument("--name", default=None,
-                    help="sweep directory name override (e.g. e8_waypoints_100m)")
+    ap.add_argument("--budget", required=True, type=int,
+                    help="training budget of the run, in millions of steps "
+                         "(30 or 100)")
     ap.add_argument("--baseline", action="store_true",
                     help="add the classical baseline hover comparison")
     ap.add_argument("--algo", default="ppo")
@@ -58,7 +57,7 @@ def main() -> int:
     args = ap.parse_args()
 
     spec = sweeps[args.sweep]
-    name = args.name or spec.name
+    name = run_name(spec, args.budget * 1_000_000)
     sweep_dir = pathlib.Path(args.out) / name
     filt = dict(algo=args.algo, mechanism=args.mechanism,
                 authority=args.authority)
@@ -69,7 +68,7 @@ def main() -> int:
     if args.baseline and "hover" in cells:
         d = cells["hover"]
         n = int(d["eval_envs"]) if "eval_envs" in d else spec.eval_envs
-        print(f"[{spec.name}] classical baseline on hover, {n} envs")
+        print(f"[{name}] classical baseline on hover, {n} envs")
         rows = baseline_rows(d["alphas"], n)
     paths = all_figures(sweep_dir, FIG / name, baseline_rows=rows, **filt)
     for p in paths:

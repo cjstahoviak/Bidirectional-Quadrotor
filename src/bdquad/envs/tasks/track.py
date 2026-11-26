@@ -9,7 +9,7 @@ consistent (no finite-difference drift), reproducible from the reset key
 alone, and bounded by construction. The default kernel reward applies
 unchanged -- position and velocity errors are already target-relative.
 
-The **demand variant** (``TrackConfig.a_req > 0``, E5) keeps the drawn
+The **demand variant** (``TrackConfig.a_req > 0``, E2) keeps the drawn
 shape but rescales each axis so its peak acceleration equals ``a_req``
 exactly and orients the vertical axis so that extreme is downward. The
 demand is then a number with a unit -- peak required downward acceleration
@@ -83,7 +83,7 @@ def _reset(key: Array, params: EnvParams) -> TrackTaskState:
         k_w, (3, _K), minval=cfg.omega_min, maxval=cfg.omega_max
     )
     phase = jax.random.uniform(k_p, (3, _K), minval=0.0, maxval=2.0 * jnp.pi)
-    # demand variant (E5): exact per-axis peak acceleration, z extreme down
+    # demand variant (E2): exact per-axis peak acceleration, z extreme down
     amp = jnp.where(
         cfg.a_req > 0.0,
         _demand_rescale(amp, omega, phase, cfg.a_req, params.horizon * params.dt),

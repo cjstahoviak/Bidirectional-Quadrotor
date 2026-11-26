@@ -42,7 +42,7 @@ def reward_terms(
     wb = x[WB]
     da = action - prev_action
     cos_tilt = quat.q2R(x[Q])[2, 2]
-    power = jnp.sum(jnp.abs(x[WR]) ** 3) / (4.0 * params.act.omega_max**3)
+    power = jnp.sum(jnp.abs(x[WR]) ** 3) / (4.0 * params.act.omega_norm**3)
 
     d2 = jnp.dot(ep, ep)
     pos_kernel = 0.75 * jnp.exp(-d2 / w.pos_sigma**2) + 0.25 * jnp.exp(

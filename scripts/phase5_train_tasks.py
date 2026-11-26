@@ -92,7 +92,7 @@ def main() -> int:
 
     # Settled error is an RMSE over the last tenth of the horizon (DECISIONS
     # D33), which a few unsettled envs dominate: the ten alpha = 1 seeds of
-    # E1a's track cell span 0.10-0.50 m. 0.6 m passes every one of them and
+    # E1's track cell span 0.10-0.50 m. 0.6 m passes every one of them and
     # still fails a policy that does not track (the target wanders +-2.4 m).
     ok_track = (ev_tr["crash_frac"] <= 0.05
                 and ev_tr["settled_pos_rmse"] < 0.6

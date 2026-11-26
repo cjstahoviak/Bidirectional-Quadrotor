@@ -1,0 +1,91 @@
+{
+  "spec": {
+    "name": "e4_impulse_100m",
+    "cells": [
+      {
+        "task": "hover",
+        "algo": "ppo",
+        "mechanism": "blade",
+        "matched_authority": false,
+        "variant": ""
+      },
+      {
+        "task": "hover",
+        "algo": "ppo",
+        "mechanism": "blade",
+        "matched_authority": false,
+        "variant": "impulse2"
+      },
+      {
+        "task": "hover",
+        "algo": "ppo",
+        "mechanism": "blade",
+        "matched_authority": false,
+        "variant": "impulse4"
+      },
+      {
+        "task": "hover",
+        "algo": "ppo",
+        "mechanism": "blade",
+        "matched_authority": false,
+        "variant": "impulse6"
+      }
+    ],
+    "alphas": [
+      0.0,
+      0.15,
+      0.3,
+      0.5,
+      0.75,
+      1.0
+    ],
+    "n_seeds": 10,
+    "scale": 1.0,
+    "timesteps": 100000000,
+    "seed0": 0,
+    "eval_envs": 4096,
+    "chunk_size": 16,
+    "save_policies": true,
+    "hist_bins": 40,
+    "algo_overrides": {}
+  },
+  "git_rev": "001cde2d27badae4856d4df5863386162306ce62",
+  "git_dirty": true,
+  "renamed_from": "e7_impulse_100m",
+  "started": "2026-09-09T09:25:23",
+  "cells": {
+    "hover__ppo__blade__free": {
+      "timesteps": 100000000,
+      "wall_seconds": 1349.5,
+      "env_steps_total": 6000000000,
+      "resumed": true,
+      "git_rev": "001cde2d27badae4856d4df5863386162306ce62",
+      "git_dirty": true
+    },
+    "hover__ppo__blade__free__impulse2": {
+      "timesteps": 100000000,
+      "wall_seconds": 1386.1,
+      "env_steps_total": 6000000000,
+      "resumed": true,
+      "git_rev": "001cde2d27badae4856d4df5863386162306ce62",
+      "git_dirty": true
+    },
+    "hover__ppo__blade__free__impulse4": {
+      "timesteps": 100000000,
+      "wall_seconds": 1390.8,
+      "env_steps_total": 6000000000,
+      "resumed": true,
+      "git_rev": "001cde2d27badae4856d4df5863386162306ce62",
+      "git_dirty": true
+    },
+    "hover__ppo__blade__free__impulse6": {
+      "timesteps": 100000000,
+      "wall_seconds": 1390.1,
+      "env_steps_total": 6000000000,
+      "resumed": true,
+      "git_rev": "001cde2d27badae4856d4df5863386162306ce62",
+      "git_dirty": true
+    }
+  },
+  "finished": "2026-09-09T09:25:23"
+}

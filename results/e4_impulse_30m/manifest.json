@@ -1,0 +1,86 @@
+{
+  "spec": {
+    "name": "e4_impulse_30m",
+    "cells": [
+      {
+        "task": "hover",
+        "algo": "ppo",
+        "mechanism": "blade",
+        "matched_authority": false,
+        "variant": ""
+      },
+      {
+        "task": "hover",
+        "algo": "ppo",
+        "mechanism": "blade",
+        "matched_authority": false,
+        "variant": "impulse2"
+      },
+      {
+        "task": "hover",
+        "algo": "ppo",
+        "mechanism": "blade",
+        "matched_authority": false,
+        "variant": "impulse4"
+      },
+      {
+        "task": "hover",
+        "algo": "ppo",
+        "mechanism": "blade",
+        "matched_authority": false,
+        "variant": "impulse6"
+      }
+    ],
+    "alphas": [
+      0.0,
+      0.15,
+      0.3,
+      0.5,
+      0.75,
+      1.0
+    ],
+    "n_seeds": 10,
+    "scale": 1.0,
+    "seed0": 0,
+    "eval_envs": 4096,
+    "chunk_size": 16,
+    "save_policies": true,
+    "hist_bins": 40,
+    "algo_overrides": {}
+  },
+  "git_rev": "001cde2d27badae4856d4df5863386162306ce62",
+  "git_dirty": true,
+  "renamed_from": "e7_impulse",
+  "started": "2026-09-08T00:08:58",
+  "cells": {
+    "hover__ppo__blade__free": {
+      "timesteps": 30000000,
+      "wall_seconds": 595.2,
+      "env_steps_total": 1800000000,
+      "git_rev": "001cde2d27badae4856d4df5863386162306ce62",
+      "git_dirty": true
+    },
+    "hover__ppo__blade__free__impulse2": {
+      "timesteps": 30000000,
+      "wall_seconds": 600.8,
+      "env_steps_total": 1800000000,
+      "git_rev": "001cde2d27badae4856d4df5863386162306ce62",
+      "git_dirty": true
+    },
+    "hover__ppo__blade__free__impulse4": {
+      "timesteps": 30000000,
+      "wall_seconds": 601.4,
+      "env_steps_total": 1800000000,
+      "git_rev": "001cde2d27badae4856d4df5863386162306ce62",
+      "git_dirty": true
+    },
+    "hover__ppo__blade__free__impulse6": {
+      "timesteps": 30000000,
+      "wall_seconds": 600.4,
+      "env_steps_total": 1800000000,
+      "git_rev": "001cde2d27badae4856d4df5863386162306ce62",
+      "git_dirty": true
+    }
+  },
+  "finished": "2026-09-08T00:48:55"
+}

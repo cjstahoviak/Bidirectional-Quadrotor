@@ -1,8 +1,8 @@
-"""E8 readout: waypoints per episode, segment time by segment elevation,
+"""E5 readout: waypoints per episode, segment time by segment elevation,
 capture speed and the envelope / attitude diagnostics against alpha, then
 paired contrasts against alpha = 0 (same seed = same PRNGKey).
 
-Usage::  python scripts/readout_waypoints.py [--out results]
+Usage::  python scripts/readout_waypoints.py --budget 100 [--out results]
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ import numpy as np
 
 from bdquad.analysis.figures import load_cells, paired_ci
 from bdquad.analysis.stats import iqm
-from bdquad.experiments import E8
+from bdquad.experiments import E5, run_name
 
 COLS = ("waypoints_mean", "seg_time_down", "seg_time_level", "seg_time_up",
         "capture_speed_mean", "return_iqm", "crash_frac", "rev_frac",
@@ -32,11 +32,14 @@ CONTRAST = ("waypoints_mean", "seg_time_down", "seg_time_level", "seg_time_up",
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="results")
-    ap.add_argument("--name", default=None, help="sweep directory name override")
+    ap.add_argument("--budget", required=True, type=int,
+                    help="training budget of the run, in millions of steps "
+                         "(30 or 100)")
     args = ap.parse_args()
-    d = load_cells(pathlib.Path(args.out) / (args.name or E8.name))["waypoints"]
+    d = load_cells(
+        pathlib.Path(args.out) / run_name(E5, args.budget * 1_000_000))["waypoints"]
     alphas = np.asarray(d["alphas"])
-    print(f"E8 waypoints: IQM over {d['eval_waypoints_mean'].shape[1]} seeds, "
+    print(f"E5 waypoints: IQM over {d['eval_waypoints_mean'].shape[1]} seeds, "
           f"{int(d['eval_envs'])} eval envs, {int(d['timesteps']):,} steps")
     print("alpha " + " ".join(f"{SHORT[c]:>8}" for c in COLS))
     for ai, a in enumerate(alphas):

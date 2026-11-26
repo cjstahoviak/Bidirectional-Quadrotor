@@ -18,10 +18,10 @@ import pytest
 from bdquad.analysis import alpha_curves, bootstrap_iqm_ci, iqm, summarize_sweep
 from bdquad.dynamics.params import ActuatorParams
 from bdquad.experiments import (  # noqa: F401
-    E1A,
-    E1B,
-    E2,
-    E3,
+    E1,
+    E6,
+    E7,
+    E8,
     Cell,
     SweepSpec,
     default_timesteps,
@@ -97,6 +97,46 @@ def test_make_env_params_applies_matching():
     assert p.act.omega_max == pytest.approx(
         matched_authority_omega_max(0.0, ActuatorParams())
     )
+
+
+def test_free_authority_normalises_by_its_own_ceiling():
+    """The reference rate is unset by default, so every free-authority run
+    normalises exactly as before (D40 changes matched authority only)."""
+    for task in ("hover", "track", "intercept", "waypoints"):
+        act = make_env_params(task, 0.3).act
+        assert act.omega_ref is None
+        assert act.omega_norm == act.omega_max
+
+
+def test_matched_authority_normalises_by_the_default_ceiling():
+    """Under matched authority the ceiling changes with alpha (sqrt(2)
+    higher at alpha = 0). The power cost and the rotor observation must not
+    change with it: the same physical state is priced and seen the same at
+    every alpha (D40)."""
+    from bdquad.dynamics.rigidbody import WR
+    from bdquad.envs.obs import observe
+    from bdquad.envs.rewards import reward_terms
+
+    env = make_env("hover")
+    default = ActuatorParams().omega_max
+    costs, rotor_obs = [], []
+    for alpha in (0.0, 0.5, 1.0):
+        p = make_env_params("hover", alpha, matched_authority=True)
+        assert float(p.act.omega_norm) == pytest.approx(default)
+        _, state = env.reset(jax.random.PRNGKey(0), p)
+        x = state.x.at[WR].set(jnp.array([1000.0, 1500.0, 2000.0, 2500.0]))
+        zero = jnp.zeros(4)
+        terms = reward_terms(x, zero, zero, state.task, jnp.asarray(False),
+                             jnp.asarray(False), p)
+        costs.append(float(terms["power"]))
+        rotor_obs.append(np.asarray(observe(x, zero, state.task, p)[18:22]))
+    assert costs[0] == pytest.approx(costs[1]) == pytest.approx(costs[2])
+    assert costs[0] < 0.0
+    np.testing.assert_allclose(rotor_obs[0], rotor_obs[2], rtol=1e-12)
+    np.testing.assert_allclose(rotor_obs[0], np.array([1000, 1500, 2000, 2500]) / default)
+    # the ceiling itself still differs: that is the experiment
+    lo = make_env_params("hover", 0.0, matched_authority=True).act.omega_max
+    assert lo == pytest.approx(np.sqrt(2.0) * default)
 
 
 @pytest.mark.slow
@@ -232,22 +272,50 @@ def test_evaluate_perturbed_runs_all_cases():
 # ------------------------------------------------------------------- specs
 
 def test_specs_match_the_design_document():
-    assert len(E1A.alphas) == 6 and E1A.n_seeds == 10
-    assert {c.task for c in E1A.cells} == {"hover", "track", "intercept"}
-    assert {c.algo for c in E1B.cells} == {"sac", "td3"}
-    assert all(c.matched_authority for c in E2.cells)
-    assert {c.mechanism for c in E3.cells} == {"blade", "rate"}
-    from bdquad.experiments import E8
-    assert {c.task for c in E8.cells} == {"waypoints"} and len(E8.alphas) == 6
+    from bdquad.dynamics.params import ALPHA_SWEEP
+    from bdquad.experiments import E2, E5, SWEEPS
+
+    # every experiment: the same six alpha levels, ten seeds per cell (D39)
+    assert list(SWEEPS) == [f"e{i}" for i in range(1, 9)]
+    for key, spec in SWEEPS.items():
+        assert spec.name.startswith(key + "_")
+        assert spec.alphas == ALPHA_SWEEP and len(spec.alphas) == 6
+        assert spec.n_seeds == 10
+    # E1-E5 change the task
+    assert {c.task for c in E1.cells} == {"hover", "track", "intercept"}
+    assert [c.variant for c in E2.cells] == [
+        "demand0.5g", "demand1.5g", "demand2g", "demand3g"]
+    assert {c.task for c in E5.cells} == {"waypoints"}
+    # E6-E8 change how the comparison is made, on E1's tasks
+    assert {c.algo for c in E6.cells} == {"sac", "td3"}
+    assert {c.task for c in E6.cells} == {c.task for c in E1.cells}
+    assert all(c.matched_authority for c in E7.cells)
+    assert {c.mechanism for c in E8.cells} == {"blade", "rate"}
+
+
+def test_a_run_is_an_experiment_at_a_budget():
+    from bdquad.experiments import (
+        BUDGETS, E9_SOURCES, Cell, at_budget, cell_timesteps, run_name,
+    )
+    assert BUDGETS == (30_000_000, 100_000_000)
+    assert run_name(E1, 30_000_000) == "e1_tasks_30m"
+    run = at_budget(E6, 100_000_000)
+    assert run.name == "e6_algorithms_100m" and run.cells == E6.cells
+    # the budget is uniform: it overrides every registry default, off-policy too
+    assert cell_timesteps(run, Cell("intercept", "td3")) == 100_000_000
+    assert cell_timesteps(at_budget(E1, 30_000_000), Cell("intercept", "ppo")) == 30_000_000
+    with pytest.raises(ValueError):
+        run_name(E1, 30_500_000)
+    assert E9_SOURCES == ("e1_tasks_100m", "e3_upset_100m")
 
 
 def test_cell_timesteps_uniform_override_beats_scale():
     import dataclasses
     from bdquad.experiments import Cell, cell_timesteps, default_timesteps
-    assert cell_timesteps(E1A, Cell("intercept", "ppo")) == default_timesteps("intercept", "ppo")
-    scaled = dataclasses.replace(E1A, scale=2.0)
+    assert cell_timesteps(E1, Cell("intercept", "ppo")) == default_timesteps("intercept", "ppo")
+    scaled = dataclasses.replace(E1, scale=2.0)
     assert cell_timesteps(scaled, Cell("hover", "ppo")) == 2 * default_timesteps("hover", "ppo")
-    uniform = dataclasses.replace(E1A, scale=2.0, timesteps=100_000_000)
+    uniform = dataclasses.replace(E1, scale=2.0, timesteps=100_000_000)
     assert cell_timesteps(uniform, Cell("hover", "ppo")) == 100_000_000
     assert cell_timesteps(uniform, Cell("intercept", "ppo")) == 100_000_000
 
@@ -267,19 +335,23 @@ def test_run_sweep_resumes_finished_cells_without_training(tmp_path):
              timesteps=7, eval_envs=4)
     (out / f"{key}_policies.msgpack").write_bytes(b"")
     (out / "manifest.json").write_text(json.dumps(
-        {"cells": {key: {"timesteps": 7, "wall_seconds": 1.5, "env_steps_total": 7}}}))
+        {"git_rev": "an-earlier-revision", "renamed_from": "old_name",
+         "cells": {key: {"timesteps": 7, "wall_seconds": 1.5, "env_steps_total": 7}}}))
     run_sweep(spec, tmp_path)  # returns immediately or the test hangs
     m = json.loads((out / "manifest.json").read_text())
     assert m["cells"][key]["resumed"] is True
     assert m["cells"][key]["wall_seconds"] == 1.5
-    assert "finished" in m
+    # a resumed cell keeps the revision it was trained at, not this run's
+    assert m["cells"][key]["git_rev"] == "an-earlier-revision"
+    assert m["renamed_from"] == "old_name"
+    assert "git_dirty" in m and "finished" in m
 
 
 def test_reduced_shrinks_without_changing_structure():
-    r = reduced(E1A, n_seeds=3, scale=0.2)
+    r = reduced(E1, n_seeds=3, scale=0.2)
     assert r.n_seeds == 3 and r.scale == 0.2
-    assert r.cells == E1A.cells
-    assert set(r.alphas) <= set(E1A.alphas)
+    assert r.cells == E1.cells
+    assert set(r.alphas) <= set(E1.alphas)
 
 
 @pytest.mark.slow

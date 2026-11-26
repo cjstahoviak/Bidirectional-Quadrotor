@@ -398,7 +398,8 @@ def evaluate(env, env_params, network, params, rng, num_envs: int = 128,
     * ``settle_time_mean``  seconds until the error last leaves
       ``settle_band``, over uncrashed envs that end inside the band.
     * ``power_mean`` / ``energy_total_mean``  the reward's rotor-power proxy
-      ``sum|w|^3 / (4 w_max^3)`` per alive step, and its episode sum.
+      ``sum|w|^3 / (4 w_norm^3)`` per alive step, and its episode sum
+      (``w_norm`` is ``w_max`` except under matched authority, D40).
     * ``smooth_mean``  ``|a - a_prev|^2`` per alive step.
     * ``rev_frac``  fraction of alive rotor-steps with ``w < 0``.
     * ``sat_lo_frac`` / ``sat_hi_frac``  fraction of alive rotor-steps within
@@ -424,7 +425,7 @@ def evaluate(env, env_params, network, params, rng, num_envs: int = 128,
       (track): the realised peak downward reference acceleration [m/s^2],
       the fraction of alive steps where it exceeds g (unreachable upright at
       alpha = 0), and RMS position error inside / outside those steps -- the
-      E5 mechanism split. NaN for other tasks.
+      E2 mechanism split. NaN for other tasks.
     * ``waypoints_mean``, ``seg_time_mean``, ``seg_time_down`` /
       ``seg_time_level`` / ``seg_time_up``  for tasks whose state carries a
       capture ``count`` (waypoints, D36): captures per episode, and seconds
@@ -434,7 +435,7 @@ def evaluate(env, env_params, network, params, rng, num_envs: int = 128,
       terminal (intercept) or not.
     * ``imp_settle_{down,level,up}``, ``imp_excursion_{...}``,
       ``imp_crash_{...}``  when ``env_params.impulse`` has a nonzero
-      magnitude (E7, D37): seconds from the impulse to the last exit of the
+      magnitude (E4, D37): seconds from the impulse to the last exit of the
       settle band (envs that end inside it), the largest position error
       after the impulse (uncrashed envs), and the crash fraction, each by
       the impulse's vertical direction bin (``elevation_bin`` of the
@@ -453,6 +454,7 @@ def evaluate(env, env_params, network, params, rng, num_envs: int = 128,
     horizon = int(env_params.horizon)
     dt = float(env_params.dt)
     w_max = env_params.act.omega_max
+    w_norm = env_params.act.omega_norm  # the reward's normalisation (D40)
     lo, hi = omega_limits(env_params.act)
     lo_n, hi_n = lo / w_max, hi / w_max
     edges = jnp.linspace(-1.0, 1.0, max(hist_bins, 1) + 1)
@@ -480,7 +482,7 @@ def evaluate(env, env_params, network, params, rng, num_envs: int = 128,
 
             # pre-step rotor state and action rate: the reward's definitions
             w = state.x[:, WR] / w_max                          # [N, 4]
-            power = (jnp.abs(w) ** 3).sum(-1) / 4.0
+            power = (jnp.abs(state.x[:, WR] / w_norm) ** 3).sum(-1) / 4.0
             da2 = ((a - state.prev_action) ** 2).sum(-1)
             rev = (w < -1e-3).mean(-1)
             sat_lo = (w < lo_n + 0.02).mean(-1)

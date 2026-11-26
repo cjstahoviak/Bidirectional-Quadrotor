@@ -9,21 +9,20 @@ ONE program and train simultaneously under ``vmap``. Grouping rules:
 * Within a normal cell, (alpha, seed) pairs are flattened and vmapped in
   chunks of ``chunk_size`` (off-policy cells replicate their replay buffer
   per pair -- size chunks accordingly).
-* A ``matched_authority`` cell (E2) also varies the actor's hover-bias with
+* A ``matched_authority`` cell (E7) also varies the actor's hover-bias with
   alpha, which is baked static into the network init, so those cells compile
-  once per alpha and vmap over seeds only. Three alpha levels, three
-  compiles -- cheap, and it keeps the bias exactly at hover per
-  configuration.
+  once per alpha and vmap over seeds only. Six alpha levels, six compiles --
+  cheap, and it keeps the bias exactly at hover per configuration.
 
 Fairness protocol (DESIGN.md section 9): training seed j maps to the same
 PRNGKey at every alpha and cell, so cell j of every configuration shares an
 initial-condition stream; evaluation uses held-out fixed keys, deterministic
 policies, and the shared ``evaluate`` path.
 
-Results land in ``<out_dir>/<sweep_name>/``: one ``.npz`` per cell (training
+Results land in ``<out_dir>/<run_name>/``: one ``.npz`` per cell (training
 curves for ep_return/ep_len/success_frac plus every eval scalar, indexed
-[alpha, seed]) and a ``manifest.json`` recording the spec, budgets, and git
-revision. Nothing here depends on the analysis package; the npz files are the
+[alpha, seed]) and a ``manifest.json`` recording the spec, the budgets, and
+per cell the git revision it was trained at and whether the tree was dirty. Nothing here depends on the analysis package; the npz files are the
 interface.
 """
 
@@ -56,7 +55,7 @@ class Cell:
     algo: str
     mechanism: str = "blade"
     matched_authority: bool = False
-    variant: str = ""  # registry task variant, e.g. "demand2g" (E5)
+    variant: str = ""  # registry task variant, e.g. "demand2g" (E2)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -70,7 +69,7 @@ class SweepSpec:
     seed0: int = 0
     eval_envs: int = 4096  # crash rates need the resolution (1/256 is too coarse)
     chunk_size: int = 16  # (alpha, seed) pairs per compiled vmap call
-    save_policies: bool = True  # needed for E4 (eval-only robustness)
+    save_policies: bool = True  # needed for E9 (eval-only robustness) and renders
     hist_bins: int = 40  # rotor-rate histogram per policy; 0 disables
     algo_overrides: dict = dataclasses.field(default_factory=dict)
 
@@ -97,13 +96,31 @@ def cell_timesteps(spec: SweepSpec, cell: Cell) -> int:
     return max(1, int(default_timesteps(cell.task, cell.algo) * spec.scale))
 
 
-def _git_rev() -> str:
+#: Repository root when running from a source checkout (an editable install).
+_REPO = pathlib.Path(__file__).resolve().parents[3]
+#: What a run's results depend on. Documents and figures are not code.
+_CODE_PATHS = ("src", "scripts", "pyproject.toml")
+
+
+def _git(*args: str) -> str | None:
     try:
-        return subprocess.run(
-            ["git", "rev-parse", "HEAD"], capture_output=True, text=True
-        ).stdout.strip()
+        out = subprocess.run(
+            ["git", *args], capture_output=True, text=True, cwd=_REPO
+        )
     except OSError:
-        return "unknown"
+        return None
+    return out.stdout.strip() if out.returncode == 0 else None
+
+
+def _git_rev() -> str:
+    return _git("rev-parse", "HEAD") or "unknown"
+
+
+def _git_dirty() -> bool | None:
+    """Whether tracked code differs from ``HEAD``. A dirty tree means
+    ``git_rev`` does not identify the code that ran."""
+    out = _git("status", "--porcelain", "--untracked-files=no", "--", *_CODE_PATHS)
+    return None if out is None else bool(out)
 
 
 def _chunks(n: int, size: int):
@@ -208,18 +225,26 @@ def run_sweep(
     out = pathlib.Path(out_dir) / spec.name
     out.mkdir(parents=True, exist_ok=True)
 
-    previous = {}
+    old: dict = {}
     if resume and (out / "manifest.json").exists():
         try:
-            previous = json.loads((out / "manifest.json").read_text()).get("cells", {})
+            old = json.loads((out / "manifest.json").read_text())
         except (OSError, ValueError):
-            previous = {}
+            old = {}
+    previous = old.get("cells", {})
+    rev, dirty = _git_rev(), _git_dirty()
+    # The top-level revision is this invocation's; each cell records the
+    # revision it was trained at, so a resumed run stays honest about cells
+    # that came from an earlier tree.
     manifest = {
         "spec": dataclasses.asdict(spec),
-        "git_rev": _git_rev(),
+        "git_rev": rev,
+        "git_dirty": dirty,
         "started": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "cells": {},
     }
+    if "renamed_from" in old:
+        manifest["renamed_from"] = old["renamed_from"]
 
     for cell in spec.cells:
         t0 = time.perf_counter()
@@ -230,11 +255,13 @@ def run_sweep(
             not spec.save_policies or (out / f"{key}_policies.msgpack").exists()
         )
         if resume and done:
-            manifest["cells"][key] = dict(
+            entry = dict(
                 previous.get(key, {"timesteps": timesteps,
                                    "env_steps_total": timesteps * n_a * n_s}),
                 resumed=True,
             )
+            entry.setdefault("git_rev", old.get("git_rev"))
+            manifest["cells"][key] = entry
             print(f"[{spec.name}] {key}: found on disk, skipped (resume)")
             continue
 
@@ -288,6 +315,8 @@ def run_sweep(
             "timesteps": timesteps,
             "wall_seconds": round(wall, 1),
             "env_steps_total": timesteps * n_a * n_s,
+            "git_rev": rev,
+            "git_dirty": dirty,
         }
         print(
             f"[{spec.name}] {key}: {n_a} alphas x {n_s} seeds x "

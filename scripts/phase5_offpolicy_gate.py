@@ -1,7 +1,7 @@
 """Phase 5 gate, part 2: SAC and TD3 train stably and learn hover.
 
 Off-policy algorithms are the "the effect is not algorithm-specific" check of
-the study (E1b), so the bar here is stable learning to a competent hover, not
+the study (E6), so the bar here is stable learning to a competent hover, not
 parity with PPO's converged score. Both use the same env, the same
 hover-biased initialisation, and the same evaluation path as PPO.
 
