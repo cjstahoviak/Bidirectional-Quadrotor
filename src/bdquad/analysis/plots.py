@@ -11,8 +11,11 @@ import pathlib
 import numpy as np
 
 BLUE, ORANGE, AQUA = "#2a78d6", "#eb6834", "#1baf7a"
+VIOLET, SLATE = "#8a56c9", "#6b7480"
 INK, INK2 = "#0b0b0b", "#52514e"
 SERIES = {"ppo": BLUE, "sac": ORANGE, "td3": AQUA}
+#: slot order when a panel's lines are not distinguished by algorithm alone
+PALETTE = (BLUE, ORANGE, AQUA, VIOLET, SLATE)
 
 __all__ = ["alpha_curves", "STYLE", "HEADLINE", "TASK_ORDER"]
 
@@ -42,7 +45,13 @@ def alpha_curves(
     title: str = "",
     authority: str = "free",
 ):
-    """One panel per task; one line per algorithm; CI band per line."""
+    """One panel per task; one line per cell of that task, with a CI band.
+
+    A cell is an (algorithm, mechanism, variant) on a task. Where a panel has
+    several, each gets its own line and the legend names what distinguishes
+    them: the algorithm (E6), the mechanism (E8), or the variant -- a demand,
+    upset or impulse level (E2-E4), with the plain task as "reference".
+    """
     import matplotlib
 
     matplotlib.use("Agg")
@@ -53,35 +62,37 @@ def alpha_curves(
 
     tasks = sorted({r["task"] for r in rows}, key=TASK_ORDER.index)
     fig, axes = plt.subplots(
-        1, len(tasks), figsize=(5.0 * len(tasks), 4.0), squeeze=False
+        1, len(tasks), figsize=(max(5.0 * len(tasks), 7.5), 4.0), squeeze=False
     )
     for ax, task in zip(axes[0], tasks):
         metric, ylabel = metric_by_task[task]
-        for algo in ("ppo", "sac", "td3"):
-            sel = sorted(
-                (
-                    r
-                    for r in rows
-                    if r["task"] == task
-                    and r["algo"] == algo
-                    and r["metric"] == metric
-                    and r["authority"] == authority
-                ),
+        sel = [r for r in rows if r["task"] == task and r["metric"] == metric
+               and r["authority"] == authority]
+        cells = sorted(
+            {(r["algo"], r.get("mechanism", ""), r.get("variant", "")) for r in sel},
+            key=lambda c: (("ppo", "sac", "td3").index(c[0]), c[1], c[2]),
+        )
+        varies = [len({c[i] for c in cells}) > 1 for i in range(3)]
+        by_algo_only = not (varies[1] or varies[2])
+        for n, cell in enumerate(cells):
+            pts = sorted(
+                (r for r in sel
+                 if (r["algo"], r.get("mechanism", ""), r.get("variant", "")) == cell),
                 key=lambda r: r["alpha"],
             )
-            if not sel:
-                continue
-            a = np.array([r["alpha"] for r in sel])
-            y = np.array([r["iqm"] for r in sel])
-            lo = np.array([r["ci_lo"] for r in sel])
-            hi = np.array([r["ci_hi"] for r in sel])
-            c = SERIES[algo]
-            ax.plot(a, y, "-o", color=c, lw=2, ms=5, label=algo.upper())
+            a = np.array([r["alpha"] for r in pts])
+            y = np.array([r["iqm"] for r in pts])
+            lo = np.array([r["ci_lo"] for r in pts])
+            hi = np.array([r["ci_hi"] for r in pts])
+            c = SERIES[cell[0]] if by_algo_only else PALETTE[n % len(PALETTE)]
+            names = (cell[0].upper(), cell[1], cell[2] or "reference")
+            label = " ".join(x for x, v in zip(names, varies) if v) or cell[0].upper()
+            ax.plot(a, y, "-o", color=c, lw=2, ms=5, label=label)
             ax.fill_between(a, lo, hi, color=c, alpha=0.15, lw=0)
         ax.set(xlabel=r"reverse-thrust fraction $\alpha$", ylabel=ylabel,
                title=task)
-        if len({r["algo"] for r in rows}) > 1:
-            ax.legend()
+        if len(cells) > 1:
+            ax.legend(frameon=False, fontsize=9)
     if title:
         fig.suptitle(title, fontsize=11, color=INK2)
     fig.tight_layout()

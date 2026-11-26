@@ -287,6 +287,45 @@ def test_evaluate_perturbed_runs_all_cases():
         assert np.isfinite(v["return_mean"])
 
 
+def test_headline_figure_draws_one_line_per_cell(tmp_path):
+    """Cells that share a task and algorithm -- two mechanisms (E8), or a
+    task and its variants (E2-E4) -- must not be joined into one line."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    def rows(task, algo="ppo", mechanism="blade", variant="", offset=0.0):
+        return [dict(task=task, algo=algo, mechanism=mechanism, authority="free",
+                     variant=variant, alpha=a, metric="return_iqm", iqm=1.0 + a + offset,
+                     ci_lo=0.9 + a + offset, ci_hi=1.1 + a + offset, n_seeds=10)
+                for a in (0.0, 0.5, 1.0)]
+
+    captured = {}
+    real_close = plt.close
+    def keep(fig=None):
+        captured["axes"] = fig.axes
+    plt.close = keep
+    try:
+        for name, data, labels in (
+            ("mechanisms", rows("hover") + rows("hover", mechanism="rate", offset=1.0),
+             ["blade", "rate"]),
+            ("variants", rows("hover") + rows("hover", variant="upset180", offset=1.0),
+             ["reference", "upset180"]),
+            ("algos", rows("hover", "sac") + rows("hover", "td3", offset=1.0),
+             ["SAC", "TD3"]),
+            ("single", rows("hover"), ["PPO"]),
+        ):
+            alpha_curves(data, tmp_path / f"{name}.png")
+            ax = captured["axes"][0]
+            assert [ln.get_label() for ln in ax.lines] == labels, name
+            # each line is monotone in alpha: no cell's points leaked into another
+            assert all(np.all(np.diff(ln.get_xdata()) > 0) for ln in ax.lines), name
+            assert (ax.get_legend() is not None) == (len(labels) > 1), name
+            real_close(captured["axes"][0].figure)
+    finally:
+        plt.close = real_close
+
+
 # ------------------------------------------------------------------- specs
 
 def test_specs_match_the_design_document():
