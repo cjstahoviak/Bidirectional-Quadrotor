@@ -58,6 +58,8 @@ def analyze(out_root: pathlib.Path, runs=None):
         if not d.exists():
             continue
         rows = summarize_sweep(d)
+        if not rows:  # a run that has started but finished no cell yet
+            continue
         matched = all(c.matched_authority for c in run.cells)
         fig = alpha_curves(
             rows, FIG / f"{run.name}.png",

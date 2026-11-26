@@ -97,10 +97,46 @@ IMPULSE_METRICS = ("return_iqm", "crash_frac", "recovered_frac", "settle_time_me
 
 
 # ----------------------------------------------------------------- helpers
+#: Longest training curve the figures work with. PPO logs one point per
+#: update (a few thousand per run); SAC and TD3 log one per batch of env
+#: steps -- 780 000 per run at 100 M -- and bootstrapping bands over that is
+#: tens of gigabytes. Longer curves are block-averaged on load.
+MAX_CURVE_POINTS = 4000
+
+
+def compact_curves(d: dict, max_points: int = MAX_CURVE_POINTS) -> dict:
+    """Block-average a cell's ``train_*`` curves down to ``max_points``.
+
+    A logged value is the mean over the episodes that ended in that update,
+    so a block's value is the mean over the episodes that ended in the
+    block: weighted by ``train_n_episodes``, which is itself summed. Blocks
+    in which no episode ended read 0, as single updates do. A ragged tail
+    shorter than one block is dropped."""
+    T = d["train_ep_return"].shape[-1]
+    if T <= max_points:
+        return d
+    k = -(-T // max_points)  # block length
+    nb = T // k
+    lead = d["train_ep_return"].shape[:-1]
+    n = d["train_n_episodes"][..., :nb * k].reshape(*lead, nb, k).astype(np.float64)
+    w = n.sum(-1)
+    out = dict(d)
+    for key, v in d.items():
+        if not key.startswith("train_") or v.shape[-1] != T:
+            continue
+        if key == "train_n_episodes":
+            out[key] = w.astype(v.dtype)
+            continue
+        blocks = v[..., :nb * k].reshape(*lead, nb, k)
+        out[key] = ((blocks * n).sum(-1) / np.maximum(w, 1.0)).astype(v.dtype)
+    return out
+
+
 def load_cells(sweep_dir, algo="ppo", mechanism="blade", authority="free"):
     """label -> npz contents for the cells matching (algo, mechanism,
     authority), in canonical task order. The label is the task name, or
-    ``task:variant`` for variant cells (E2's ``track:demand2g``)."""
+    ``task:variant`` for variant cells (E2's ``track:demand2g``). Training
+    curves longer than ``MAX_CURVE_POINTS`` are block-averaged."""
     from ..experiments.sweep import parse_cell_key
 
     out = {}
@@ -108,7 +144,7 @@ def load_cells(sweep_dir, algo="ppo", mechanism="blade", authority="free"):
         k = parse_cell_key(f.stem)
         if (k["algo"], k["mechanism"], k["authority"]) == (algo, mechanism, authority):
             label = f"{k['task']}:{k['variant']}" if k["variant"] else k["task"]
-            out[label] = dict(np.load(f))
+            out[label] = compact_curves(dict(np.load(f)))
 
     def order(label):
         base = label.split(":")[0]

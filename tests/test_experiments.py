@@ -287,6 +287,34 @@ def test_evaluate_perturbed_runs_all_cases():
         assert np.isfinite(v["return_mean"])
 
 
+def test_long_training_curves_are_block_averaged_by_episode():
+    """Off-policy cells log hundreds of thousands of points per run. The
+    figures compact them, and a block's value must be the mean over the
+    episodes that ended in it, not over its updates (most of which are
+    empty)."""
+    from bdquad.analysis.figures import compact_curves
+
+    rng = np.random.default_rng(0)
+    T = 1000
+    n = (rng.random((2, 3, T)) < 0.1).astype(np.float32)        # sparse episodes
+    ret = np.where(n > 0, rng.normal(100.0, 20.0, n.shape), 0.0).astype(np.float32)
+    d = dict(train_ep_return=ret, train_n_episodes=n, train_ep_len=ret * 2,
+             eval_return_iqm=np.zeros((2, 3)), timesteps=np.asarray(1000))
+    assert compact_curves(d, max_points=T) is d                   # short: untouched
+    c = compact_curves(d, max_points=100)
+    assert c["train_ep_return"].shape == (2, 3, 100)
+    assert c["eval_return_iqm"] is d["eval_return_iqm"]           # only curves change
+    np.testing.assert_allclose(c["train_n_episodes"].sum(-1), n.sum(-1))
+    blocks_r, blocks_n = ret.reshape(2, 3, 100, 10), n.reshape(2, 3, 100, 10)
+    expect = blocks_r.sum(-1) / np.maximum(blocks_n.sum(-1), 1)
+    np.testing.assert_allclose(c["train_ep_return"], expect, rtol=1e-5)
+    # the episode-weighted grand mean survives compaction; a plain mean would not
+    grand = lambda r, m: (r * m).sum() / m.sum()
+    assert grand(c["train_ep_return"], c["train_n_episodes"]) == pytest.approx(
+        grand(ret, n), rel=1e-5)
+    assert abs(ret.mean() - grand(ret, n)) > 50.0
+
+
 def test_headline_figure_draws_one_line_per_cell(tmp_path):
     """Cells that share a task and algorithm -- two mechanisms (E8), or a
     task and its variants (E2-E4) -- must not be joined into one line."""
