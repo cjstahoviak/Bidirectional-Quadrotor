@@ -1,0 +1,72 @@
+{
+  "spec": {
+    "name": "e7_matched_authority_30m",
+    "cells": [
+      {
+        "task": "hover",
+        "algo": "ppo",
+        "mechanism": "blade",
+        "matched_authority": true,
+        "variant": ""
+      },
+      {
+        "task": "track",
+        "algo": "ppo",
+        "mechanism": "blade",
+        "matched_authority": true,
+        "variant": ""
+      },
+      {
+        "task": "intercept",
+        "algo": "ppo",
+        "mechanism": "blade",
+        "matched_authority": true,
+        "variant": ""
+      }
+    ],
+    "alphas": [
+      0.0,
+      0.15,
+      0.3,
+      0.5,
+      0.75,
+      1.0
+    ],
+    "n_seeds": 10,
+    "scale": 1.0,
+    "timesteps": 30000000,
+    "seed0": 0,
+    "eval_envs": 4096,
+    "chunk_size": 16,
+    "save_policies": true,
+    "hist_bins": 40,
+    "algo_overrides": {}
+  },
+  "git_rev": "e829e572c9e479914e600cacf2f1749b2ec4eb96",
+  "git_dirty": false,
+  "started": "2026-11-26T07:49:09",
+  "cells": {
+    "hover__ppo__blade__matched": {
+      "timesteps": 30000000,
+      "wall_seconds": 1120.7,
+      "env_steps_total": 1800000000,
+      "git_rev": "e829e572c9e479914e600cacf2f1749b2ec4eb96",
+      "git_dirty": false
+    },
+    "track__ppo__blade__matched": {
+      "timesteps": 30000000,
+      "wall_seconds": 1376.7,
+      "env_steps_total": 1800000000,
+      "git_rev": "e829e572c9e479914e600cacf2f1749b2ec4eb96",
+      "git_dirty": false
+    },
+    "intercept__ppo__blade__matched": {
+      "timesteps": 30000000,
+      "wall_seconds": 1412.0,
+      "env_steps_total": 1800000000,
+      "git_rev": "e829e572c9e479914e600cacf2f1749b2ec4eb96",
+      "git_dirty": false
+    }
+  },
+  "finished": "2026-11-26T08:54:19"
+}

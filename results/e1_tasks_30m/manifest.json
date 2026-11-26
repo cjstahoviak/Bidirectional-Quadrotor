@@ -6,19 +6,22 @@
         "task": "hover",
         "algo": "ppo",
         "mechanism": "blade",
-        "matched_authority": false
+        "matched_authority": false,
+        "variant": ""
       },
       {
         "task": "track",
         "algo": "ppo",
         "mechanism": "blade",
-        "matched_authority": false
+        "matched_authority": false,
+        "variant": ""
       },
       {
         "task": "intercept",
         "algo": "ppo",
         "mechanism": "blade",
-        "matched_authority": false
+        "matched_authority": false,
+        "variant": ""
       }
     ],
     "alphas": [
@@ -31,6 +34,7 @@
     ],
     "n_seeds": 10,
     "scale": 1.0,
+    "timesteps": 30000000,
     "seed0": 0,
     "eval_envs": 4096,
     "chunk_size": 16,
@@ -38,25 +42,35 @@
     "hist_bins": 40,
     "algo_overrides": {}
   },
-  "git_rev": "001cde2d27badae4856d4df5863386162306ce62",
-  "git_dirty": true,
-  "renamed_from": "e1a_alpha_sweep",
-  "started": "2026-09-07T18:16:32",
+  "git_rev": "e829e572c9e479914e600cacf2f1749b2ec4eb96",
+  "git_dirty": false,
+  "started": "2026-11-26T07:49:09",
   "cells": {
     "hover__ppo__blade__free": {
       "timesteps": 30000000,
       "wall_seconds": 553.3,
       "env_steps_total": 1800000000,
       "git_rev": "001cde2d27badae4856d4df5863386162306ce62",
-      "git_dirty": true
+      "git_dirty": true,
+      "resumed": true
     },
     "track__ppo__blade__free": {
       "timesteps": 30000000,
       "wall_seconds": 595.6,
       "env_steps_total": 1800000000,
       "git_rev": "001cde2d27badae4856d4df5863386162306ce62",
-      "git_dirty": true
+      "git_dirty": true,
+      "resumed": true
+    },
+    "intercept__ppo__blade__free": {
+      "timesteps": 30000000,
+      "wall_seconds": 1105.1,
+      "env_steps_total": 1800000000,
+      "git_rev": "f66c1e2ab214741511262deab7867108c742fe29",
+      "git_dirty": false,
+      "resumed": true
     }
   },
-  "finished": "2026-09-07T18:54:22"
+  "renamed_from": "e1a_alpha_sweep",
+  "finished": "2026-11-26T07:49:09"
 }

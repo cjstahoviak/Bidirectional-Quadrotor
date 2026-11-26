@@ -42,10 +42,9 @@
     "hist_bins": 40,
     "algo_overrides": {}
   },
-  "git_rev": "001cde2d27badae4856d4df5863386162306ce62",
-  "git_dirty": true,
-  "renamed_from": "e6_upset_100m",
-  "started": "2026-09-09T09:25:23",
+  "git_rev": "5ae16247fc563a546f3ed397099b3f35b1a7589f",
+  "git_dirty": false,
+  "started": "2026-11-26T08:54:23",
   "cells": {
     "hover__ppo__blade__free": {
       "timesteps": 100000000,
@@ -72,5 +71,6 @@
       "git_dirty": true
     }
   },
-  "finished": "2026-09-09T09:25:23"
+  "renamed_from": "e6_upset_100m",
+  "finished": "2026-11-26T08:54:23"
 }

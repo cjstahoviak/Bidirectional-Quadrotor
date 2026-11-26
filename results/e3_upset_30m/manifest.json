@@ -34,6 +34,7 @@
     ],
     "n_seeds": 10,
     "scale": 1.0,
+    "timesteps": 30000000,
     "seed0": 0,
     "eval_envs": 4096,
     "chunk_size": 16,
@@ -41,32 +42,35 @@
     "hist_bins": 40,
     "algo_overrides": {}
   },
-  "git_rev": "001cde2d27badae4856d4df5863386162306ce62",
-  "git_dirty": true,
-  "renamed_from": "e6_upset",
-  "started": "2026-09-07T23:39:11",
+  "git_rev": "e829e572c9e479914e600cacf2f1749b2ec4eb96",
+  "git_dirty": false,
+  "started": "2026-11-26T07:49:09",
   "cells": {
     "hover__ppo__blade__free": {
       "timesteps": 30000000,
       "wall_seconds": 595.4,
       "env_steps_total": 1800000000,
       "git_rev": "001cde2d27badae4856d4df5863386162306ce62",
-      "git_dirty": true
+      "git_dirty": true,
+      "resumed": true
     },
     "hover__ppo__blade__free__upset120": {
       "timesteps": 30000000,
       "wall_seconds": 595.0,
       "env_steps_total": 1800000000,
       "git_rev": "001cde2d27badae4856d4df5863386162306ce62",
-      "git_dirty": true
+      "git_dirty": true,
+      "resumed": true
     },
     "hover__ppo__blade__free__upset180": {
       "timesteps": 30000000,
       "wall_seconds": 596.2,
       "env_steps_total": 1800000000,
       "git_rev": "001cde2d27badae4856d4df5863386162306ce62",
-      "git_dirty": true
+      "git_dirty": true,
+      "resumed": true
     }
   },
-  "finished": "2026-09-08T00:08:58"
+  "renamed_from": "e6_upset",
+  "finished": "2026-11-26T07:49:09"
 }

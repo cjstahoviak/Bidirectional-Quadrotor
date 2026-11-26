@@ -49,10 +49,9 @@
     "hist_bins": 40,
     "algo_overrides": {}
   },
-  "git_rev": "001cde2d27badae4856d4df5863386162306ce62",
-  "git_dirty": true,
-  "renamed_from": "e5_track_demand_100m",
-  "started": "2026-09-09T09:25:27",
+  "git_rev": "5ae16247fc563a546f3ed397099b3f35b1a7589f",
+  "git_dirty": false,
+  "started": "2026-11-26T08:54:23",
   "cells": {
     "track__ppo__blade__free__demand0.5g": {
       "timesteps": 100000000,
@@ -81,8 +80,10 @@
       "wall_seconds": 2033.1,
       "env_steps_total": 6000000000,
       "git_rev": "001cde2d27badae4856d4df5863386162306ce62",
-      "git_dirty": true
+      "git_dirty": true,
+      "resumed": true
     }
   },
-  "finished": "2026-09-09T09:58:38"
+  "renamed_from": "e5_track_demand_100m",
+  "finished": "2026-11-26T08:54:23"
 }

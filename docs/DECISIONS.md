@@ -9,7 +9,7 @@ next to the answer. Where a claim was measured rather than reasoned, the
 measurement is cited.
 
 **Status:** All six phases are implemented and tested, and the experiment
-grids E1a–E8 have been run at two budgets (`RESULTS.md`, `CONCLUSIONS.md`).
+experiments E1–E9 have been run at two budgets (`RESULTS.md`, `CONCLUSIONS.md`).
 Decisions are numbered in the order they were taken; where a later one
 revises an earlier one, it says so.
 
@@ -556,7 +556,7 @@ pluggable `act_fn`), and run end-to-end jitted with seeds vmappable.
 Parallel-env off-policy: each iteration steps `num_envs=128` envs once and
 performs 8 gradient updates, an update-to-data ratio of 1/16 per sample —
 wall-clock-efficient on the GPU at some cost in sample efficiency, which is
-acceptable because SAC/TD3 are the algorithm-robustness check (E1b), not the
+acceptable because SAC/TD3 are the algorithm-robustness check (E6), not the
 primary instrument. Note `vmap` over seeds replicates the replay buffer per
 seed; size it accordingly.
 
@@ -567,12 +567,12 @@ seed; size it accordingly.
 **Decision.** The sweep driver flattens a cell's (α, seed) grid and trains
 all pairs in one `vmap`ped, jitted program, chunked for memory — cashing in
 D18 (α is a traced pytree leaf). Two exceptions are grouped statically:
-`mechanism` selects code paths, and matched-authority cells (E2) bake a
-per-α hover bias into the network init, so E2 compiles once per α level and
+`mechanism` selects code paths, and matched-authority cells (E7) bake a
+per-α hover bias into the network init, so E7 compiles once per α level and
 vmaps over seeds only. Seed j maps to the same PRNGKey at every α and cell
 (paired initial-condition streams); evaluation uses held-out fixed keys and
 the one shared `evaluate` path; trained policies persist via msgpack so
-eval-only studies (E4) never retrain.
+eval-only studies (E9) never retrain.
 
 Aggregation is IQM with stratified bootstrap percentile CIs over seeds,
 implemented in-repo in ~60 lines of numpy (citing Agarwal et al. 2021)
@@ -607,10 +607,10 @@ grids are for.
 
 ### D33. Evaluation resolution, metric set and throughput were set by measurement
 
-**Decision.** After the first full E1a grid, four things changed on the
+**Decision.** After the first full E1 grid, four things changed on the
 strength of numbers rather than plans:
 
-*Evaluation runs on 4096 envs, not 256.* The α effect that survives on E1a
+*Evaluation runs on 4096 envs, not 256.* The α effect that survives on E1
 lives in crash rate, and 256 envs give a 0.4% floor: hover crash rates of
 "0.3% at α = 0 vs 0.1% at α = 1" were one env and zero envs. At 4096 envs
 they are 0.24% vs 0.22%. Evaluation is inference only (~4 s per policy
@@ -633,7 +633,7 @@ by the same function (`evaluate_classical` is a `state_act_fn` wrapper),
 so the learned and classical rows can no longer drift in protocol. The
 phase-gate scripts read the same key; phase 5's track threshold, 0.35 m
 when it gated the mean, is 0.6 m on the RMSE, which every α = 1 seed of
-E1a's track cell meets (0.10–0.50 m) and a policy that does not track
+E1's track cell meets (0.10–0.50 m) and a policy that does not track
 cannot.
 
 *`chunk_size` stays at 16.* CLAUDE.md predicted raising it was "the
@@ -643,7 +643,7 @@ chunk 16 / 30 / 60, peak VRAM 0.88 / 1.58 / 3.10 GiB, with an XLA
 out-of-memory retry at 60. The GPU is saturated at 16; larger chunks only
 add memory pressure. A first probe over a 0.9 s window read 22 M steps/s
 and was warm-up noise — throughput is measured over minutes, not seconds.
-E1a's 8.1 B env steps ran in 36 min (3.7 M steps/s including evaluation).
+E1's 8.1 B env steps ran in 36 min (3.7 M steps/s including evaluation).
 
 *Figures beyond the headline curve are part of the pipeline.*
 `analysis/figures.py` draws training curves, time-to-threshold, per-seed
@@ -652,7 +652,7 @@ paired across α by construction, so the paired difference is the right
 estimator and the marginal CI is not), envelope usage, rotor-rate
 histograms and the classical comparison; `scripts/render_sweep.py` renders
 the best seed per (task, α) flying one shared episode. What these showed on
-E1a is recorded in `docs/RESULTS.md`.
+E1 is recorded in `docs/RESULTS.md`.
 
 ---
 
@@ -663,11 +663,11 @@ task, no ground plane is added, and the arena radius about the target goes
 from 5 m to 20 m. Termination is now: arena exit, body rate above
 50 rad/s, non-finite state. The observation's position scale is decoupled
 from the arena (`obs.POS_SCALE = 5 m`, the old radius), so the policy input
-is unchanged by the enlargement. E1a was rerun under this model; the
+is unchanged by the enlargement. E1 was rerun under this model; the
 first grid's data and figures were not kept, and what it measured is
 recorded below.
 
-**Why the tilt clause had to go.** Measured on the first E1a grid's
+**Why the tilt clause had to go.** Measured on the first E1 grid's
 policies, trained with the clause (best
 seed per α, 1024 held-out envs): hover and track never approach 120° — the
 90th percentile of per-episode maximum tilt is 53–67° and occupancy above
@@ -683,7 +683,7 @@ quantity the reward already penalises through the position kernel — into
 a binary at a height someone chose. Without one, `evaluate` measures the
 deepest dip below the starting altitude per episode (`alt_lost_*`), and
 "would have crashed for a ground at h" is a post-hoc threshold on that
-distribution, reported for h = 1 m and 3 m and derivable for any other. E6
+distribution, reported for h = 1 m and 3 m and derivable for any other. E3
 (upset recovery) gets a distribution instead of a rate.
 
 **Why keep an arena at all, and why 20 m.** Not numerics — velocity is
@@ -706,7 +706,7 @@ first grid's intercept policies flew at 80–90° median maximum tilt through it
 not the binding constraint. It is the next ablation if the rerun moves
 nothing on intercept.
 
-**Measured** (E1a rerun, paired per seed against the first grid).
+**Measured** (E1 rerun, paired per seed against the first grid).
 Hover unchanged. Track better at every α (return +124 [+39, +209] / +98
 [+26, +183] at α = 0 / 1, settled RMSE 0.36 → 0.11 m, crash 1.3% → 0.1%)
 because the 5 m arena was killing 1–1.5% of late-training episodes of a
@@ -725,7 +725,7 @@ a great deal, in the direction of no α effect at all.
 
 ---
 
-### D35. E5's demand is exact, isotropic, and oriented downward
+### D35. E2's demand is exact, isotropic, and oriented downward
 
 **Decision.** The track-demand variant (`TrackConfig.a_req`, registry
 variant `demand{X}g`) keeps the drawn sum-of-sinusoids *shape* and then
@@ -733,8 +733,8 @@ variant `demand{X}g`) keeps the drawn sum-of-sinusoids *shape* and then
 `a_req` exactly, (ii) flips the vertical axis' sign when its extreme is
 upward, so the peak *downward* acceleration equals `a_req` in every
 episode, and (iii) draws frequencies from 3–6 rad/s instead of 0.3–2.
-E5 sweeps `a_req ∈ {0.5, 1.5, 2, 3} g` × 6 α × 10 seeds as its own series;
-the 0.5 g level is the series' reference and E1a's track cell is *not*
+E2 sweeps `a_req ∈ {0.5, 1.5, 2, 3} g` × 6 α × 10 seeds as its own series;
+the 0.5 g level is the series' reference and E1's track cell is *not*
 reused, because (iii) changes the reference's character.
 
 **Why exact rather than bounded.** The prediction under test is a knee at
@@ -773,17 +773,17 @@ route; if it did, that is a finding about what reverse authority buys
 (not having to flip), not a failed experiment.
 
 **Also in this change.** `task_env_params` no longer widens intercept's
-arena to 8 m — a pre-D34 leftover; the D34 E1a intercept cell therefore
+arena to 8 m — a pre-D34 leftover; the D34 E1 intercept cell therefore
 ran with the 8 m relative bound (episodes end at capture in ~1 s, so it
 did not bind) and every task now shares the 20 m guard.
 
-**Measured (2026-09-07; RESULTS.md, E5).** Three of this decision's
+**Measured (2026-09-07; RESULTS.md, E2).** Three of this decision's
 premises failed. (i) "Attitude bandwidth is not binding at 3–6 rad/s"
 counted torque, not phase lag: with the position loop at ~2 rad/s and the
 attitude loop at ~10 rad/s behind a 30 ms rotor lag, the classical
 controller's settled error at a fixed 0.5 g goes 0.21 m → 1.9 m from the
 [1, 2] to the [4, 6] rad/s band, and PPO's 0.5 g cell settles 2–3× worse
-than E1a's track cell with 40× the arena exits. The band was a bandwidth
+than E1's track cell with 40× the arena exits. The band was a bandwidth
 test at every α. (ii) The 3 g level is beyond the envelope at any α on
 13% of steps — per-axis peaks add vectorially — not only at upward peaks.
 (iii) The flipping caveat is not a caveat but the mechanism: under D34
@@ -797,7 +797,7 @@ not. Superseded by the waypoints task (D36).
 
 ### D36. Waypoints: a still target that teleports on capture
 
-**Decision.** A fourth task, `waypoints` (spec E8). A still target; when
+**Decision.** A fourth task, `waypoints` (spec E5). A still target; when
 the vehicle comes within intercept's capture radius (0.2 m) the target
 teleports to the captured point plus an isotropic random vector of length
 uniform in [2, 6] m. The first target is placed the same way from the
@@ -812,14 +812,14 @@ position and velocity in the base block, distance and closing speed in the
 task block); the policy sees only the current waypoint. No walls, no
 lookahead, no stop requirement.
 
-**Why this, after E5.** E5 showed the demand's *timescale*, not its
+**Why this, after E2.** E2 showed the demand's *timescale*, not its
 magnitude, is what reverse authority buys under D34, and that a sinusoid
 cannot sweep it without leaving the closed loop's bandwidth. A teleport is
 a step change in the demanded acceleration at a random time in a random
 direction, with the timescale set by the segment length; it comes in a
 standard benchmark form (waypoint navigation) rather than a constructed
 reference, and speed is the explicit objective — count in a fixed horizon
-— so the incentive to use the whole envelope exists, which no E1a task
+— so the incentive to use the whole envelope exists, which no E1 task
 had. Isotropic segments make up, down and level equally frequent by
 construction; the analysis stratifies segment time by segment elevation
 (unit z-component beyond ±0.5: 25% up, 50% level, 25% down) rather than
@@ -830,7 +830,7 @@ cut) at α = 0 against (1 + TWR·α) g, or ~0.4 s to invert and then 4 g. For
 a 4 m downward segment from rest: 0.90 s at α = 0, 0.71 s at 0.15, 0.52 s
 at 0.5, 0.40 s at 1. Expect the effect in the down bin, shrinking with
 segment length, and null if the α = 0 policy inverts — which under D34 is
-a finding, not a failure. The E1a risk stands: intercept policies captured
+a finding, not a failure. The E1 risk stands: intercept policies captured
 at 2.2 m/s, far from the limits; if the learned policies are timid the
 curve is flat again.
 
@@ -848,10 +848,10 @@ carries a `count`. `capture_speed_mean` now averages over every capture.
 signal far denser than intercept's one — revisited if the curves still
 rise at the end.
 
-**Measured (2026-09-07; RESULTS.md, E8).** 30 M is not enough:
+**Measured (2026-09-07; RESULTS.md, E5).** 30 M is not enough:
 learning starts near 10 M and the capture curve is still steep at 30 M
-(1.6–2.0 per episode, seeds 0.3–4.7). At 100 M (`--steps 100000000`,
-own directory) the score is 7.5–9.1 waypoints per episode with every
+(1.6–2.0 per episode, seeds 0.3–4.7). At 100 M (`--budget 100`,
+its own run) the score is 7.5–9.1 waypoints per episode with every
 paired contrast against α = 0 covering zero, and the down-bin segment
 time is a tenth slower than the level bin at *every* α. The α > 0
 policies reverse 4–11% of rotor-steps, spend 9% more power and invert
@@ -865,12 +865,12 @@ metrics stand.
 
 ### D37. Upset recovery and impulses as hover variants
 
-**Decision.** E6 and E7 are variants of hover, selected by registry name
-like E5's demand levels, so they share E1a's reward, observation, budget
+**Decision.** E3 and E4 are variants of hover, selected by registry name
+like E2's demand levels, so they share E1's reward, observation, budget
 and evaluation, and the plain hover cell runs inside each series as its
 reference with the same seeds.
 
-*E6, `upset120` / `upset180`.* `InitBounds` widened: the attitude is a
+*E3, `upset120` / `upset180`.* `InitBounds` widened: the attitude is a
 rotation about a random axis by an angle uniform in [0, 120°] or
 [0, 180°] (the InitBounds convention: the level bounds the body-z tilt
 without being uniform in it — at 180° about 30% of starts are past 90°
@@ -883,7 +883,7 @@ recovery window is scored by `recovered_frac`, `settle_time_mean`,
 torque at low collective — the classical rows' consistent small α effect
 — rather than downward force.
 
-*E7, `impulse{dv}`.* One impulse per episode: at a step drawn uniformly in
+*E4, `impulse{dv}`.* One impulse per episode: at a step drawn uniformly in
 [1, 8] s the velocity jumps by `dv` ∈ {2, 4, 6} m/s along a random unit
 vector and the body rate by `2·dv` rad/s along an independent one, in
 training and evaluation. It lives in the env core (`ImpulseConfig`,
@@ -896,15 +896,15 @@ stratifies settle time, post-impulse excursion and crash by the velocity
 impulse's vertical bin: an upward impulse is the case a unidirectional
 vehicle can only oppose by free fall or by inverting, a downward one
 needs thrust every α has, a level one needs tilt every α has — the
-stratification is the built-in control, as in E5 and E8.
+stratification is the built-in control, as in E2 and E5.
 
-**Why these two after E8.** Both demand the envelope *reactively* and
-without a precision objective in the way: E6 puts torque at low
-collective on the critical path from the first step, E7 puts a sudden
+**Why these two after E5.** Both demand the envelope *reactively* and
+without a precision objective in the way: E3 puts torque at low
+collective on the critical path from the first step, E4 puts a sudden
 vertical velocity that must be cancelled. Neither adds walls, targets
 placed below, or a reward term; both keep isotropy and stratify.
 
-**Measured (2026-09-08; RESULTS.md, E6/E7).** Null on every recovery
+**Measured (2026-09-08; RESULTS.md, E3/E4).** Null on every recovery
 outcome at both upset severities and all three impulse magnitudes;
 reverse usage 0.2–0.6% of rotor-steps, the α = 0 floor binding on
 0.1–0.5%. The physical signature — an upward kick recovers 0.4–0.9 s
@@ -917,19 +917,20 @@ the direction-stratified metrics stand; 30 M is short for impulse6.
 
 ### D38. The 100 M pass: budget robustness, and two protocol findings
 
-**Decision.** Every experiment is reported at two budgets — its original
-(30 M for PPO cells, intercept 75 M) and a uniform 100 M per run — with
-the 100 M runs in their own `<name>_100m` directories and the same seeds,
-so budget is a paired factor rather than a replacement. `SweepSpec.timesteps`
-(uniform) and `--steps` / `--scale` on the runner implement it;
-`scripts/queue_100m.sh` is the queue that ran it (with per-stage retry
-and cell-level resume, both of which were needed: three ptxas segfaults
-and one machine reboot).
+**Decision.** Every experiment is reported at two budgets — 30 M steps
+per run and a uniform 100 M — with each budget's runs in their own
+directories and the same seeds, so budget is a paired factor rather than a
+replacement. `SweepSpec.timesteps` and `--budget` on the runner implement
+it; the queue that ran it (now `scripts/run_all.sh`) retries each stage
+and resumes at the cell, both of which were needed: three ptxas segfaults
+and one machine reboot. (When this was decided the low budget was the
+registry's, 75 M for intercept, and the controls existed at one budget
+only; D39 makes both budgets uniform across every experiment.)
 
 **Measured (2026-09-09; RESULTS.md, "The 100 M budget pass").** The α
-null holds at both budgets everywhere it held at one; E7's
+null holds at both budgets everywhere it held at one; E4's
 upward-overshoot effect becomes monotone with tight CIs (−19 % at
-4 m/s); E5's levels were learning slowly rather than stuck; E6 and E7
+4 m/s); E2's levels were learning slowly rather than stuck; E3 and E4
 improve; hover and intercept converge. **Track degrades at 100 M at every
 α** — return peaks at ~25 % of the budget and falls 12–18 % — because the
 learning-rate anneal is relative to the total budget, so a longer run
@@ -938,16 +939,148 @@ not a free robustness check under this configuration; the two budgets
 are presented as two budgets. A fix (anneal on a fixed step count, or a
 KL-adaptive rate) is a training-protocol decision not taken here.
 
-**Protocol finding: E2's normalisation.** The reward's power proxy
+**Protocol finding: E7's normalisation (fixed in D40).** The reward's power proxy
 `Σ|ω|³ / (4 ω_max³)` and the observation's rotor block `ω / ω_max` are
 normalised by the per-rotor ceiling, which the matched-authority
-protocol changes with α (`ω_max(α = 0) = √2 ω_max`). The E2 hover return
+protocol changes with α (`ω_max(α = 0) = √2 ω_max`). The E7 hover return
 contrast of −8.9 at α = 1 is entirely the cost term's scale (proxy ratio
-2.83 = (√2)³); settled error and crash do not separate. E2's outcome
+2.83 = (√2)³); settled error and crash do not separate. E7's outcome
 rows (capture speed, time to capture, error, crash) are valid; its return
 and power rows are not comparable across α, and a matched-authority
 rerun should normalise both by the default ceiling. Recorded, not fixed,
 so the run on disk stays what it is.
+
+### D39. Experiments are numbered by kind and share one protocol
+
+**Decision.** The experiments are renumbered so the number says what kind
+of question it is, and every one of them is run to the same protocol.
+
+| | experiment | question | was |
+|---|---|---|---|
+| **E1** | standard tasks: hover, track, intercept | does reverse thrust help here? | E1a |
+| **E2** | downward acceleration demand on track | …when the task needs more than 1 g down? | E5 |
+| **E3** | upset recovery | …to recover from a flip? | E6 |
+| **E4** | impulse rejection | …to reject a disturbance? | E7 |
+| **E5** | waypoints | …when speed is the objective? | E8 |
+| **E6** | learning algorithm: SAC, TD3 | is the answer specific to PPO? | E1b |
+| **E7** | matched authority | is it sign flexibility, or just more force? | E2 |
+| **E8** | actuator mechanism | does it depend on how a rotor reverses? | E3 |
+| **E9** | robustness, eval-only | does it help in conditions never trained on? | E4 |
+
+E1–E5 change the task. E6–E8 keep E1's tasks and change how the comparison
+is made. E9 trains nothing. Every reference in this log, the other
+documents and the code uses these numbers; the last column is only for
+reading commit history from before this decision.
+
+The protocol is uniform: six α levels, ten seeds, and two budgets — 30 M
+and 100 M env steps per training run — for every experiment that trains.
+A *run* is an experiment at a budget, named `<experiment>_<N>m`; that is
+its directory under `results/` and `docs/figures/`. The classical
+controller has no budget, so its rows live in `results/classical/`.
+
+**Why.** The old numbers recorded the order things were thought of. "E1"
+was one grid that had been split into a PPO part and an off-policy part;
+the controls were interleaved with the tasks; and each control had been
+run at whatever α levels and budget were cheapest when it was added (three
+α levels; matched authority and mechanism at 100 M only; SAC and TD3 at
+7–27 M; intercept's low budget 75 M where everything else used 30 M). A
+reader could not tell from the matrix which differences between
+experiments were design and which were history. Under one protocol every
+experiment answers one question and differs from E1 in one respect.
+
+**What it changes.**
+
+- *E6 runs at the PPO budgets.* 30 M and 100 M env steps for algorithms
+  whose registry budgets are 2–8 M makes it the expensive row, and turns
+  the off-policy check from "at a comparable wall-clock" into "at the same
+  sample budget" — which is also the budget at which the open question
+  about TD3 on intercept (does its gain from reverse authority survive
+  convergence?) can be answered. Its `chunk_size` is 20 by measurement:
+  aggregate throughput on the RTX 4070 SUPER is 0.31 / 0.65 / 0.74–0.86 /
+  0.74–0.77 M env-steps/s at 4 / 16 / 20 / 30 (α, seed) pairs per compiled
+  call, against PPO's flat curve (D33), because an off-policy pair is far
+  from saturating the GPU.
+- *Intercept's low budget is 30 M, not 75 M.* The 75 M figure dated from
+  the tilt-termination environment, where capture was still climbing at
+  30 M.
+- *E8 at six α includes α = 0 and α = 1*, where the two mechanisms
+  coincide by construction (D6). Those levels are an agreement check, not
+  new information.
+- *E9 is unchanged*: eval-only on the 100 M E1 and E3 policies.
+- *Provenance is per cell.* A manifest records, for each cell, the
+  revision it was trained at and whether the code was dirty, so a run that
+  mixes older and newer cells says so; a renamed run records
+  `renamed_from`. E1–E5's cells were trained before this decision and were
+  renamed, not rerun.
+
+**Measured (2026-11-26; RESULTS.md, E1 and E8).** *Intercept at 30 M is
+not converged*: 85–90% capture against 99.6–99.9% at 100 M, the training
+capture rate still climbing at the end of the budget, single seeds from
+33% to 94%. Its α contrast is +8 points at α = 1 inside a CI twenty
+points wide and vanishes at 100 M, so the uniform low budget costs the
+30 M tier a converged intercept row and changes no reading. It also
+retired two things that had rested on the 75 M run alone: a 4% rotor
+power cost on intercept (the power contrast covers zero at both 30 M and
+100 M) and a description of captures as flown with three reversed rotors
+(over all captures at α = 1, a rotor goes below −0.5 ω_max before 22% of
+them at 100 M). *E8's agreement check holds*: at α = 0 and α = 1 the
+blade and rate cells are identical seed for seed at both budgets. E6 was still training when this was written.
+
+*An operational failure worth recording.* For the PPO stages of this run
+two copies of the pipeline trained side by side on one `results/`
+directory: the first launch was believed dead on the evidence of the
+wrong process ID, and a second was started. Each cell of E1's intercept,
+E7 and E8 was therefore trained twice at half speed and written twice.
+The results are sound — every such cell is one complete run from
+committed code, its saved policies reproducing its saved evaluation
+exactly — but about four GPU-hours were wasted and the manifests' wall
+times for those cells are doubled. The pipeline is now launched as one
+named systemd unit after listing processes (`CLAUDE.md`).
+
+### D40. Costs and observations are normalised by a reference ceiling
+
+**Decision.** `ActuatorParams.omega_ref` names the rotor rate that every
+actuation cost and the observation's rotor block are measured against:
+the reward's power proxy, its action-magnitude and action-rate penalties
+(in the default reward and in the pursuit reward), the observation's
+rotor rates, and the evaluator's power and smoothness metrics. It is
+unset by default, which means the configuration's own `omega_max`;
+matched authority (E7) sets it to the default ceiling.
+
+**Why.** This is the fix D38 recorded and left for the next
+matched-authority run. With the total envelope span held constant the
+α = 0 vehicle's ceiling is √2 times the α = 1 vehicle's, so normalising by
+each configuration's own ceiling priced the same physical rotor power
+2.83× lower at α = 0 and presented the same rotor rate to the policy on a
+different scale — the factor under study leaking into the reward and the
+observation. E7's rerun at six α and both budgets (D39) would otherwise
+have reproduced a known artifact.
+
+**What does not change.** *Free-authority runs*: the field is unset, the
+code takes no new branch and no extra operation, and a test pins it, so
+nothing already on disk is affected. *Envelope metrics* (reverse usage,
+floor and ceiling saturation, deepest reversal, the rotor-rate histogram)
+stay relative to the configuration's own ceiling, because they are
+statements about that envelope. *The action encoding* still maps a = 1 to
+the configuration's ceiling, the previous-action block of the observation
+stays in the policy's own action units, and the exploration noise is in
+those units too, so the all-forward vehicle explores a physical range √2
+wider: that is matched authority itself, not a scale to remove.
+
+**Measured (2026-11-26; RESULTS.md, E7), in two steps.** D38 named the
+power proxy and the rotor observation, and the first rerun fixed those
+two. Its hover power came out equal at every α (0.134) and its hover
+return still fell 6.8 [5.7, 8.0] from α = 0 to α = 1. The rest was the
+action-magnitude penalty: an action is a rotor-rate command in units of
+the configuration's ceiling, so holding the same physical hover command
+costs `w_a · 4 · a²` = 5.0 return per episode at α = 0 against 10.0 at
+α = 1. (D38's reading of the original −8.9 as "entirely the cost term's
+scale" was half of it: 4.0 from the power proxy and 5.0 from this.) With
+every cost in reference units the hover return contrast is −1.0
+[−3.5, +1.2]. The intercept finding survives the correction at reduced
+size: the all-forward vehicle's lead in time to capture is 0.19 s
+[0.14, 0.25], where the half-fixed run read 0.23 s and the original
+three-α run, with neither fix, 0.29 s.
 
 ---
 
@@ -963,7 +1096,7 @@ so the run on disk stays what it is.
 | **Demand variant** | track-demand `{0.5, 1.5, 2, 3} g`; upset `{120°, 180°}`; impulse `{2, 4, 6} m/s` | puts each capability outside the α = 0 feasible set on the critical path (C1′) |
 | **Algorithm** | PPO, SAC, TD3 | that the effect is not algorithm-specific |
 | **Seed** | 10 per cell | statistical power; training stability (C4) |
-| **Budget** | 30 M (intercept 75 M), 100 M | that the reading is not a convergence artifact (D38) |
+| **Budget** | 30 M, 100 M | that the reading is not a convergence artifact (D38, D39) |
 | **Authority matching** | free, matched | separates sign flexibility from raw force (C3) |
 | **`Ip`** | 0, > 0 | whether gyroscopic coupling changes the picture |
 | **`α_Q`** | = α, decoupled | whether yaw authority drives the result |
@@ -985,7 +1118,7 @@ the comparison:
 - the evaluation protocol: held-out seeds, deterministic policy, no mid-episode
   reset;
 - forward thrust authority — only the reverse half of the envelope varies
-  (E2 is the deliberate exception: it holds the total span constant).
+  (E7 is the deliberate exception: it holds the total span constant).
 
 ### What is measured
 
@@ -1010,22 +1143,24 @@ seeds, not mean ± std over 3, and as **paired contrasts against α = 0** (seed
 
 ### The experiments
 
-`E1a` sweeps α with PPO across hover, track and intercept. `E1b` adds SAC
-and TD3 at three α levels. `E2` is the matched-authority ablation — the one
-a reviewer is most likely to demand, because without it "bidirectional
-wins" reduces to "more total force wins". `E3` is the mechanism sensitivity
-study. `E4` is eval-only robustness on already-trained policies (wind, mass
-error, a rotor out). `E5` sweeps the downward acceleration demand on track,
-`E6` the severity of the initial upset on hover, `E7` the size of a
-mid-episode impulse, and `E8` is waypoint navigation with speed as the
-explicit objective. Full design in `DESIGN.md` §9; what they measured in
-`RESULTS.md`.
+Numbered by kind (D39). **E1–E5 change the task.** `E1` sweeps α across
+hover, track and intercept. `E2` sweeps the downward acceleration demand
+on track, `E3` the severity of the initial upset on hover, `E4` the size
+of a mid-episode impulse, and `E5` is waypoint navigation with speed as
+the explicit objective. **E6–E8 keep E1's tasks and change how the
+comparison is made.** `E6` swaps PPO for SAC and TD3. `E7` is the
+matched-authority ablation — the one a reviewer is most likely to demand,
+because without it "bidirectional wins" reduces to "more total force
+wins". `E8` swaps the actuator mechanism. **`E9`** is eval-only robustness
+on already-trained policies (wind, mass error, a rotor out). Every one
+runs six α levels and ten seeds at 30 M and 100 M steps. Full design in
+`DESIGN.md` §9; what they measured in `RESULTS.md`.
 
 ---
 
 ## Part III — What the test suite actually pins
 
-220 tests, all passing: 209 fast correctness checks and 11 marked `slow`
+224 tests, all passing: 213 fast correctness checks and 11 marked `slow`
 that train a policy or run a long rollout. They are grouped by what would
 break if the property failed, not by module.
 
@@ -1128,15 +1263,21 @@ computation, ignores outliers where the mean does not, and degrades to the
 mean below four samples; bootstrap CIs bracket the point, tighten with sample
 size, and are deterministic given a seed; the registry covers the full factor
 space; matched authority holds the total envelope span constant and anchors
-at the α = 1 default; all three algorithms satisfy the uniform trainer
+at the α = 1 default, and prices and observes the same physical rotor state
+identically at every α while free authority normalises exactly as before
+(D40); all three algorithms satisfy the uniform trainer
 contract; a real micro-sweep (including a matched-authority cell and a
 non-divisible chunk size) runs end to end through training, evaluation,
 storage, policy persistence and reload, summary, and figure; training seed
 keys are shared across α (the paired-seed protocol); perturbations change
 exactly what they claim; the rotor-out mask zeroes exactly one rotor;
-perturbed evaluation is reproducible across processes; a uniform `--steps`
-budget overrides the per-task scale; a resumed sweep skips finished cells
-without retraining them; and the specs match the design document.
+perturbed evaluation is reproducible across processes; a run's uniform
+budget overrides every registry default, off-policy included, and names its
+directory; a resumed sweep skips finished cells without retraining them and
+keeps the revision each was trained at; the headline figure draws one
+line per cell rather than joining cells that share a task; and the specs
+match the design document: eight trained experiments, each at the same six α levels and ten
+seeds.
 
 **Measured behaviour** — the corrected transient direction (D5), the
 `α^(−3/2)` power relation, and the two reward/optimization failure modes
@@ -1159,20 +1300,20 @@ design document and the code cannot drift apart again.
 - **The classical baseline is not bidirectional-aware.** The geometric
   attitude law always aligns body-z with the desired thrust and never uses
   reverse collective on purpose, so every classical row is a unidirectional
-  controller with extra torque authority (D26, D27; `RESULTS.md`, E5).
-- **One thrust-to-weight ratio.** Every run is at TWR 4, except E2's
+  controller with extra torque authority (D26, D27; `RESULTS.md`, E2).
+- **One thrust-to-weight ratio.** Every run is at TWR 4, except E7's
   matched-authority vehicles; the conclusions are not claims about other
   ratios.
 - **The learning-rate anneal is relative to the budget**, so a longer run
   is a different schedule, not only more of the same one; track degrades at
   100 M because of it (D38).
-- **E2's return and power rows are not comparable across α**: the power
+- **E7's return and power rows are not comparable across α**: the power
   proxy and rotor observation are normalised by a ceiling the
   matched-authority protocol changes (D38). Its outcome rows are.
 - **GPU runs are not bit-reproducible across processes.** The same
   program and key reproduce bit for bit on CPU across processes, and on
-  GPU within one process (the hover reference cell is identical in E1a, E6
-  and E7 at 100 M). Two GPU processes do not agree: a 2 M-step hover run
+  GPU within one process (the hover reference cell is identical in E1, E3
+  and E4 at 100 M, which were trained together). Two GPU processes do not agree: a 2 M-step hover run
   already differs, and one 30 M track run from one key settled at 0.37 m
   and then at 0.15 m. A rerun therefore reproduces the grids
   statistically — which is what ten seeds and bootstrap CIs are for — not
