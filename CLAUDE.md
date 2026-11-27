@@ -114,8 +114,11 @@ SAC/TD3 cells run at ~0.75M env-steps/s at 20 runs per compiled call
 (D39): 41–47 min at 30 M and 2.0–2.4 h at 100 M. E9 takes 27–32 min per cell at 2048
 envs. Long GPU queues hit sporadic native crashes (`ptxas` segfaults):
 `run_all.sh` retries each stage three times; check its log for `GAVE UP`.
-The full test suite has likewise died twice with a fatal interpreter error
-and passed on every rerun; the cause is not identified.
+The full test suite fails the same way, rarely: in about a dozen full runs
+(jax 0.11.1), two fatal interpreter errors and one `IndexError:
+absl::container_internal::raw_hash_map<>::at` raised from inside a jitted
+call in a slow test, never in the fast subset, and every rerun passed. One
+such failure is noise — rerun; the same test failing twice is real.
 
 ## Layout
 
