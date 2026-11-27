@@ -1026,8 +1026,15 @@ power cost on intercept (the power contrast covers zero at both 30 M and
 them at 100 M). *E8's agreement check holds*: at α = 0 and α = 1 the
 blade and rate cells are identical seed for seed at both budgets. *E6 at the PPO budgets is affordable*: at 20 runs per compiled call a
 cell of 60 runs takes 41–47 minutes at 30 M on an otherwise idle GPU, so
-the whole experiment is about 4.5 h at 30 M and 14 h at 100 M. E6's 100 M
-run was still training when this was written.
+the whole experiment is about 4.5 h at 30 M and 13 h at 100 M (measured:
+41–47 min and 2.0–2.4 h per cell). *It answered a different question
+than the one asked of it.* SAC and TD3 never learn intercept (57–86%
+capture at 100 M, TD3 regressing from 50 M on), so "does TD3's gain
+survive convergence" has no answer; what the two budgets show instead is
+that reverse authority changes how fast off-policy learners learn —
+sooner on intercept, later on track — and that the 30 M contrast
+replicates in the first 30 M of the 100 M run. The uniform protocol is
+what made that replicate available.
 
 *An operational failure worth recording.* For the PPO stages of this run
 two copies of the pipeline trained side by side on one `results/`
@@ -1163,7 +1170,7 @@ runs six α levels and ten seeds at 30 M and 100 M steps. Full design in
 
 ## Part III — What the test suite actually pins
 
-224 tests, all passing: 213 fast correctness checks and 11 marked `slow`
+225 tests, all passing: 214 fast correctness checks and 11 marked `slow`
 that train a policy or run a long rollout. They are grouped by what would
 break if the property failed, not by module.
 
@@ -1278,8 +1285,9 @@ perturbed evaluation is reproducible across processes; a run's uniform
 budget overrides every registry default, off-policy included, and names its
 directory; a resumed sweep skips finished cells without retraining them and
 keeps the revision each was trained at; the headline figure draws one
-line per cell rather than joining cells that share a task; and the specs
-match the design document: eight trained experiments, each at the same six α levels and ten
+line per cell rather than joining cells that share a task; long training
+curves are block-averaged by episode, not by update; and the specs match
+the design document: eight trained experiments, each at the same six α levels and ten
 seeds.
 
 **Measured behaviour** — the corrected transient direction (D5), the

@@ -41,7 +41,7 @@ does not have it on `PATH`, so run tools as `.venv/bin/python …` or
 
 ```sh
 pip install -e ".[dev]"                  # CPU; for GPU: pip install "jax[cuda12]"
-python -m pytest -m "not slow"            # 213 correctness tests, ~2 min
+python -m pytest -m "not slow"            # 214 correctness tests, ~2 min
 python -m pytest                          # + 11 that train or run long rollouts
 python -m pytest tests/test_actuators.py  # single file during iteration
 
@@ -55,7 +55,7 @@ python scripts/phase5_offpolicy_gate.py   # SAC/TD3 hover
 python scripts/phase6_reduced_grid.py --out /tmp/phase6   # sweep pipeline on a reduced grid
 
 # the experiments (GPU machine)
-scripts/run_all.sh > results/run_all.log 2>&1      # everything in results/: ~15 h of PPO, ~17 h of SAC/TD3
+scripts/run_all.sh > results/run_all.log 2>&1      # everything in results/: ~15 h of PPO, ~18 h of SAC/TD3
 python scripts/run_full_sweeps.py --sweeps e4 --budget 100 --out results   # one experiment at one budget
 python scripts/run_full_sweeps.py --sweeps e7 e8 --budget 30 100 --out results
 python scripts/run_full_sweeps.py --e9 --out results   # eval-only robustness on the 100M E1 and E3 policies
@@ -110,10 +110,12 @@ Documents and figures are not code and can be edited and committed freely.
 Throughput on the RTX 4070 SUPER: PPO cells run at ~5.5M env-steps/s, flat
 in `chunk_size` (D33; leave it at 16), so a cell of 6 α × 10 seeds takes
 10 min at 30 M and 22–24 min at 100 M (E2's demand cells 33 min).
-SAC/TD3 cells run at ~0.8M env-steps/s at 20 runs per compiled call (D39),
-~40 min at 30 M and ~2.2 h at 100 M. E9 takes 27–32 min per cell at 2048
+SAC/TD3 cells run at ~0.75M env-steps/s at 20 runs per compiled call
+(D39): 41–47 min at 30 M and 2.0–2.4 h at 100 M. E9 takes 27–32 min per cell at 2048
 envs. Long GPU queues hit sporadic native crashes (`ptxas` segfaults):
 `run_all.sh` retries each stage three times; check its log for `GAVE UP`.
+The full test suite has likewise died twice with a fatal interpreter error
+and passed on every rerun; the cause is not identified.
 
 ## Layout
 
@@ -181,8 +183,8 @@ base task's reward, observation and evaluation. A run directory is
 
 All six phases are built and gated. Nine experiments, numbered by kind
 (D39), all to one protocol: six α levels, ten seeds, 30 M and 100 M steps
-per run. Everything has been run and read except **E6 (SAC, TD3) at
-100 M, which is training**; its sections report 30 M only.
+per run. All nine have been run and read at both budgets: 3 120 training
+runs.
 `docs/CONCLUSIONS.md` carries the reading.
 
 **The headline is a null.** At TWR 4, on six task families, learned
@@ -221,14 +223,15 @@ signature below the outcome. Per experiment:
   to 2–3 m/s for the 0.2 m capture radius and sit 2–3× off the
   acceleration bound; the curves still rise at 100 M and the seed spread
   is the dominant variance.
-- **E6** (SAC, TD3), 30 M only so far: null on hover for both and on
-  track for TD3; SAC tracks worse at every α > 0. Intercept is not
-  learned at 30 M and capture rises with α (TD3 77% → 94%, +17.6 points
-  [9, 26]): the α = 0 runs learn faster, peak mid-budget and regress,
-  while the α > 0 runs climb slowly and steadily; PPO shows no such
-  ordering. C4, not a converged capability difference. At α = 0 half the
-  action range is dead and the off-policy actors chatter in it. **The
-  100 M run is training.**
+- **E6** (SAC, TD3): null on hover and track at both budgets. Intercept
+  is never learned (57–86% capture at 100 M against PPO's 99.6–99.9%;
+  TD3 regresses from 50 M on). What reverse authority changes is learning
+  speed, in both directions: SAC and TD3 learn intercept *sooner* with it
+  (20–30 points of capture rate at 30–50 M, replicated in the first 30 M
+  of the 100 M run) and SAC learns track *later*; by 100 M the track gap
+  is gone and the evaluated intercept gap covers zero. C4, not a
+  capability difference. At α = 0 half the
+  action range is dead and the off-policy actors chatter in it.
 - **E7** (matched authority): no outcome favours reverse authority. At
   100 M the all-forward vehicle captures 0.19 s sooner (0.75 vs 0.97 s,
   monotone across the six levels) at the same capture rate and twice the
@@ -266,29 +269,22 @@ the GPU (next action 7); the grids are the numbers that matter:
 ## Next actions (start here)
 
 ```sh
-python -m pytest -m "not slow"                                  # ~2 min, expect 213 passed
-systemctl --user is-active bdquad-pipeline; tail -3 results/run_all.log   # is E6 still training?
+python -m pytest -m "not slow"                                  # ~2 min, expect 214 passed
+python scripts/readout_series.py --sweep e4 --budget 100        # the cleanest effect in the study
 ```
 
-1. **Read E6 at 100 M when it finishes** (`e6_algorithms_100m`):
-   `readout_series.py --sweep e6 --budget 100`, `plot_sweep.py --sweep e6
-   --budget 100`, then add it to E6's section in RESULTS and CONCLUSIONS
-   and to the findings that wait on it. The question: once SAC and TD3
-   have learned intercept, is anything left of their 30 M gain from
-   reverse authority, and do the α = 0 runs recover from their mid-run
-   regression? Draw figures only through `plot_sweep.py` (it compacts the
-   780 000-point curves); loading them raw takes the machine's memory.
-2. **Decide what the paper claims** (`docs/CONCLUSIONS.md`): the data
+1. **Decide what the paper claims** (`docs/CONCLUSIONS.md`): the data
    supports "no measurable gain at TWR 4 across six task families, at two
-   budgets and under two mechanisms, with the envelope used and paid for
-   and its physical signature measured below the outcome", not C1. C3 is
-   not supported (E7), C5 holds in the null sense (E8), C4 holds for PPO
-   against reverse authority (E2).
-3. **Track's 100 M degradation** is a PPO-schedule finding (D38): the
+   budgets, under two mechanisms and for three algorithms wherever the
+   task is learned, with the envelope used and paid for and its physical
+   signature measured below the outcome", not C1. C3 is not supported
+   (E7), C5 holds in the null sense (E8), C4 holds both ways and is about
+   learners and tasks (E2, E6).
+2. **Track's 100 M degradation** is a PPO-schedule finding (D38): the
    anneal is budget-relative. If a converged 100 M track row is wanted,
    anneal on a fixed step count or KL-adapt the rate — a protocol decision
    to record before rerunning that cell.
-4. **E5 follow-ups are decisions, not runs:** (i) the capture radius
+3. **E5 follow-ups are decisions, not runs:** (i) the capture radius
    (0.2 m makes aim-and-brake the critical path; 0.5 m, or scoring
    segment progress, would put the transit on it); (ii) budget (still
    rising at 100 M; 200 M settles the seed spread). A run directory is
@@ -297,8 +293,14 @@ systemctl --user is-active bdquad-pipeline; tail -3 results/run_all.log   # is E
    whole: delete that directory first. A bidirectional-aware classical
    controller (thrust sign chosen to minimise rotation) is still wanted
    for an eval-only capability row.
-5. **Convergence.** At 100 M hover, intercept, E3, E4 and E2's low level
-   are converged; E5 and E2's 1.5–2 g levels still rise. Track: see 3.
+4. **Off-policy intercept.** SAC and TD3 never learn it, so E6 cannot say
+   whether a converged off-policy policy differs by α. More steps is not
+   the route (TD3 regresses); a configuration under which they converge
+   would be. Related and cheap to test: an action encoding without the
+   dead half-range at α = 0 (D7), in which they chatter.
+5. **Convergence.** At 100 M hover, PPO's intercept, E3, E4 and E2's low
+   level are converged; E5 and E2's 1.5–2 g levels still rise; off-policy
+   intercept is not converging. Track: see 2.
 6. A rotor-failure-trained variant is needed before E9's rotor-out row
    can speak to α.
 7. **Reproducibility is statistical, not bitwise.** GPU training is
@@ -314,6 +316,10 @@ systemctl --user is-active bdquad-pipeline; tail -3 results/run_all.log   # is E
    E1's 30 M intercept cell, E6, E7 and E8 were trained from committed
    code. A full rerun (`scripts/run_all.sh` after deleting `results/`)
    would put every cell on one revision.
+9. **Memory.** Read off-policy runs only through `load_cells` or the
+   scripts built on it: their training curves are 234 000–780 000 points
+   per run and the loader block-averages them. Bootstrapping them raw
+   took 13 GB and was killed.
 
 `tests/reference/` (the vendored numpy port oracle) is deletable whenever you
 are satisfied with the dynamics port, along with `test_port_dynamics.py`.

@@ -23,10 +23,14 @@ nothing measurable in outcome from reverse-thrust authority.
   monotonically in α. Recovery rate, crash rate and return do not move.
 - **Forward thrust is what the tasks use.** With total thrust authority held
   constant, the vehicle that keeps all of it forward intercepts 0.19 s sooner
-  (0.75 against 0.97 s) at the same capture rate and hovers at least as well.
+  (0.75 against 0.97 s) at the same capture rate, and at the long budget
+  hovers at least as well.
 - **The null is robust.** It holds at two training budgets, under two
-  actuator mechanisms, and for SAC and TD3 on the tasks they learn at 30 M.
-  Their 100 M run is still training.
+  actuator mechanisms, and for PPO, SAC and TD3 wherever the task is learned.
+- **Reverse thrust changes how learners learn, not what they reach.** SAC and
+  TD3 learn intercept sooner with it and tracking later. At the long budget
+  the tracking gap is gone and the intercept gap in the final policies is no
+  longer distinguishable from zero.
 
 ![α sweep on hover, track and intercept](docs/figures/e1_tasks_30m.png)
 
@@ -64,7 +68,7 @@ answer an artifact of the setup?
 
 | | What it changes | Answer |
 |---|---|---|
-| **E6** | the learning algorithm: SAC and TD3 instead of PPO | null where the task is learned; unconverged intercept favours α > 0 at 30 M (100 M training) |
+| **E6** | the learning algorithm: SAC and TD3 instead of PPO | null where the task is learned; on intercept, which they never learn, they learn sooner with reverse thrust |
 | **E7** | total thrust held constant | no outcome favours reverse thrust; all-forward captures 0.19 s sooner |
 | **E8** | how a rotor reverses: two actuator mechanisms | same null under both |
 
@@ -75,8 +79,8 @@ extra mass and a dead rotor. Nothing separates by α.
 
 ```sh
 python -m venv .venv && .venv/bin/pip install -e ".[dev]"
-.venv/bin/python -m pytest -m "not slow"   # 213 tests, ~2 min
-.venv/bin/python -m pytest                 # all 224 (adds 11 that train)
+.venv/bin/python -m pytest -m "not slow"   # 214 tests, ~2 min
+.venv/bin/python -m pytest                 # all 225 (adds 11 that train)
 ```
 
 For GPU, install the matching JAX wheel as well: `pip install -U "jax[cuda12]"`,
@@ -108,7 +112,7 @@ A run is an experiment at a budget and lives in
 skipped, so a crashed run continues where it stopped; delete the run's
 directory, or pass `--no-resume`, to retrain. Raw cells are gitignored;
 each run's summary and manifest, and the figures in `docs/figures/`, are
-committed. The whole pipeline is about 15 hours of PPO and 17 hours of
+committed. The whole pipeline is about 15 hours of PPO and 18 hours of
 SAC/TD3 on one RTX 4070 SUPER.
 
 ## Layout

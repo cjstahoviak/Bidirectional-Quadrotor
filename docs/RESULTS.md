@@ -554,11 +554,12 @@ controller three times slower again.
 *Is the answer specific to PPO?* SAC and TD3 on E1's three tasks; 2
 algorithms × 3 tasks × 6 α × 10 seeds, at the same two budgets as PPO.
 Runs `e6_algorithms_30m` and `e6_algorithms_100m`; headline
-`figures/e6_algorithms_30m.png` (one line per algorithm), a figure family
-per algorithm under `figures/e6_algorithms_30m/sac/` and `td3/`.
+`figures/e6_algorithms_100m.png` (one line per algorithm), a figure
+family per algorithm under each run's `sac/` and `td3/`.
 
-**The 100 M run is training as this is written**; this section reports
-30 M.
+Neither algorithm has a schedule that depends on the budget, so the first
+30 M steps of the 100 M run are an independent replicate of the 30 M run.
+That is used below.
 
 ### 30 M
 
@@ -575,61 +576,97 @@ IQM over seeds; PPO's row is E1's at the same budget:
 | intercept | TD3 | capture | 76.5% | 79.6% | 86.5% | 92.0% | 91.1% | 93.6% | +17.6 pp [+9.0, +25.7] |
 | intercept | PPO | capture | 86.4% | 85.1% | 85.9% | 88.5% | 85.3% | 89.5% | +8.0 pp [−2.2, +20.1] |
 
-**Hover is learned, less precisely than by PPO, and is flat in α.**
-Settled error is 13–26 cm against PPO's 3–5 cm; crash rates are
-0.06–0.46%. The one contrast excluding zero is TD3's crash rate, a tenth
-of a point lower at α = 1.
+Hover is learned, less precisely than by PPO (settled error 13–26 cm
+against 3–5 cm), and flat in α. Track is flat for TD3; SAC is worse at
+every α > 0, each paired contrast excluding zero. Intercept is not
+learned by either: SAC captures 40–65%, TD3 77–94% with every contrast
+from α = 0.3 up excluding zero.
 
-**Track: flat for TD3; SAC is worse at every α > 0.** SAC's settled
-error is 0.18 m at α = 0 and 0.26–0.41 m at the five levels with reverse
-authority, each paired contrast excluding zero, and its return is 37–65
-lower. It is a step between α = 0 and the rest, not a slope.
+### 100 M
 
-**Intercept is not learned at 30 M, and capture rises with α.** SAC
-captures 40–65% with single seeds from 14% to 100%; TD3 captures 77–94%,
-with every contrast from α = 0.3 up excluding zero. Both reverse rotors
-on a quarter to a third of rotor-steps (PPO: 4–6%), to −0.9 ω_max, and
-SAC spends 27% more rotor power doing it.
+| task | algo | metric | α = 0 | 0.15 | 0.3 | 0.5 | 0.75 | 1.0 | Δ(1−0) |
+|---|---|---|---|---|---|---|---|---|---|
+| hover | SAC | return | 1385 | 1366 | 1378 | 1360 | 1370 | 1375 | +13 [−21, +52] |
+| hover | TD3 | return | 1367 | 1377 | 1377 | 1379 | 1365 | 1375 | +12 [−7, +34] |
+| hover | PPO | return | 1424.8 | 1424.5 | 1425.3 | 1424.9 | 1425.2 | 1425.3 | +0.9 [−0.4, +2.3] |
+| track | SAC | settled error | 0.22 m | 0.18 | 0.19 | 0.24 | 0.20 | 0.24 | +0.02 [−0.03, +0.07] |
+| track | TD3 | settled error | 0.25 m | 0.25 | 0.22 | 0.21 | 0.18 | 0.24 | −0.01 [−0.07, +0.04] |
+| intercept | SAC | capture | 64.9% | 56.9% | 72.6% | 72.4% | 79.1% | 79.6% | +11.5 pp [−3.2, +24.6] |
+| intercept | TD3 | capture | 82.0% | 70.4% | 78.8% | 79.3% | 84.7% | 86.4% | +6.9 pp [−1.8, +16.8] |
+| intercept | PPO | capture | 99.66% | 99.77% | 99.88% | 99.84% | 99.78% | 99.63% | −0.04 pp [−0.24, +0.13] |
 
-**What the intercept contrast is made of** (`td3/training_curves.png`;
-training capture rate, mean over seeds):
+**Hover and track: flat in α.** Hover is no more precise than at 30 M
+(settled error 12–21 cm; crash 0.04–0.45%). SAC's tracking deficit at
+α > 0 is gone. TD3's track *return* is 26 [3, 53] higher at α = 1 with
+the same tracking error; about 7 of that is the action-rate penalty its
+α = 0 policy pays for chattering (below).
 
-| | at 3 M | at 15 M | at 30 M |
-|---|---|---|---|
-| TD3, α = 0 | 20.7% | 88.1% | 78.5% |
-| TD3, α = 1 | 9.4% | 75.1% | 93.5% |
-| SAC, α = 0 | 30.7% | 57.8% | 46.4% |
-| SAC, α = 1 | 13.8% | 48.7% | 63.6% |
-| PPO, α = 0 | 0.1% | 46.9% | 81.6% |
-| PPO, α = 1 | 0.1% | 45.7% | 86.3% |
+**Intercept is never learned.** At 100 M SAC captures 57–80% and TD3
+70–86%, against PPO's 99.6–99.9%, and TD3 is no better than it was at
+30 M. The contrast against α = 0 covers zero for both, and α = 0.15 is
+the worst level for both (TD3: −10.4 points [−16.4, −4.9] against α = 0).
+Both reverse rotors on 25–33% of rotor-steps (PPO: 4–7%), to
+−0.9 ω_max, for 12% (TD3) and 19% (SAC) more rotor power at α = 1.
 
-The unidirectional off-policy runs learn *faster*, by 11–17 points at
-3 M (CIs excluding zero), peak near the middle of the budget and then
-fall back; the runs with reverse authority climb more slowly and are
-still climbing at the end. The end-of-budget contrast is where two
-differently shaped curves happen to be at 30 M. PPO's curves have no α
-ordering at any point, in this run or in its 100 M one.
+### How intercept is learned, by α
+
+Training capture rate, mean over seeds, through the 100 M run; the last
+row of each block is the paired contrast α = 1 minus α = 0:
+
+| | 10 M | 20 M | 30 M | 50 M | 75 M | 100 M |
+|---|---|---|---|---|---|---|
+| TD3, α = 0 | 47.7% | 67.2% | 68.8% | 84.2% | 82.7% | 75.6% |
+| TD3, α = 1 | 47.4% | 85.1% | 92.1% | 90.7% | 86.4% | 84.7% |
+| TD3, Δ | −0.2 [−25, +26] | +17.9 [−0.3, +38.1] | **+23.3 [+10.8, +39.6]** | +6.5 [+2.5, +10.5] | +3.7 [−1.3, +9.0] | +9.2 [+1.1, +18.5] |
+| SAC, α = 0 | 19.8% | 28.0% | 33.9% | 47.7% | 66.3% | 65.1% |
+| SAC, α = 1 | 28.8% | 44.3% | 60.4% | 79.6% | 84.0% | 78.5% |
+| SAC, Δ | +9.0 [−2.0, +18.4] | +16.3 [+3.1, +29.2] | +26.4 [+16.1, +37.0] | **+31.9 [+21.0, +42.0]** | +17.7 [+8.4, +27.6] | +13.4 [+3.5, +23.4] |
+
+**With reverse authority both algorithms learn intercept sooner.** TD3
+at α ≥ 0.5 reaches its plateau by 20–30 M; at α = 0 and 0.15 it takes
+until about 50 M (`e6_algorithms_100m/td3/training_curves.png`). SAC at
+α = 1 leads α = 0 throughout, by 32 points at 50 M. The gap at 30 M
+replicates in the two independent runs: +15.0 [+6.8, +23.2] and +23.3
+for TD3, +17.2 [−3.3, +34.1] and +26.4 for SAC.
+
+**Then the gap closes and TD3 regresses.** Every TD3 cell ends the
+100 M run below its own best checkpoint, by 14–17 points at α ≤ 0.5 and
+8–9 at α ≥ 0.75. By 100 M the training contrast is +9 (TD3) and +13
+(SAC) and the evaluated, deterministic-policy contrast covers zero for
+both. PPO's training curves show no α ordering at any point.
+
+**SAC learns track later with reverse authority**, the mirror image.
+Its training return at α > 0 trails α = 0 by 17 and 27 at 15 and 30 M in
+the 30 M run and by 15 and 21 in the replicate, every CI excluding zero,
+then by 12 at 50 M and 5 [−7, +17] at 100 M.
+
+**One thing in the 30 M run did not replicate.** There the α = 0 runs
+led for the first half (TD3 20.7% against 9.4% at 3 M) and then fell
+back. In the first 30 M of the 100 M run they do not lead at any point.
 
 **At α = 0 the off-policy actors chatter.** Half the action range is
 dead there: every negative action commands a stopped rotor (D7). The
-action rate `|Δa|²` at α = 0 is 2–9 times that at any α > 0 — TD3 on
-track 0.99 against 0.10–0.15, on hover 0.27 against 0.08–0.12; SAC on
-hover 0.078 against 0.030–0.040 — and flat across the α > 0 levels. PPO's
-is 0.001 at every α.
+action rate `|Δa|²` at α = 0 is 2–9 times that at any α > 0 at both
+budgets — at 100 M, TD3 0.40 against 0.07–0.13 on hover and 0.45 against
+0.09–0.12 on track; SAC 0.077 against 0.030–0.036 on hover — and flat
+across the α > 0 levels. PPO's is 0.001 at every α.
 
 ### Reading
 
-- **Where SAC and TD3 learn the task, the null holds**, with one
-  exception against reverse authority: SAC tracks worse with any of it.
-- **On intercept the off-policy learners are a training-dynamics result
-  (C4), not a capability one.** With reverse authority they learn more
-  slowly and more steadily; without it they learn fast and then regress.
-  Whether the vehicles differ once both have converged is the 100 M
-  run's question; PPO's answer on the same task is that they do not.
+- **Where SAC and TD3 learn the task, the null holds** at both budgets.
+- **On intercept they show a learning-speed effect, C4, and no converged
+  capability difference.** Reverse authority gets both to their plateau
+  sooner, by 20–30 points of capture rate at 30–50 M, replicated. Neither
+  ever learns the task to PPO's level, TD3 loses ground in the second
+  half of the budget at every α, and at 100 M the evaluated contrast
+  covers zero. PPO, which does learn it, shows no difference in speed or
+  in outcome.
+- **The same learners are slower with reverse authority on track.** C4
+  holds in both directions within one algorithm, depending on the task.
 - **The α = 0 action space is not neutral for every learner.** A dead
   half-range costs PPO nothing measurable and leaves the off-policy
-  actors wandering in it. It is a candidate for why the unidirectional
-  runs regress, not an established cause.
+  actors chattering in it. Whether that is part of why they learn
+  intercept later at α = 0 is not established.
 
 ---
 
@@ -832,8 +869,6 @@ rather than 30 M as undertrained.
 
 ## Synthesis
 
-E6 enters at 30 M only; its 100 M run is training.
-
 1. **Outcomes are flat in α at both budgets** on hover, intercept,
    waypoints, upset recovery, impulse rejection and the tracked E2 level;
    where an outcome moves it moves against reverse authority by a little
@@ -857,10 +892,12 @@ E6 enters at 30 M only; its 100 M run is training.
    0.75 s capture and crashes less on hover at 100 M; nothing favours the
    vehicle that traded forward thrust for reverse.
 6. **Training dynamics cut both ways.** PPO on the E2 levels it cannot
-   solve trains less stably with the larger envelope, and SAC tracks
-   worse with any reverse authority. On intercept at 30 M, SAC and TD3
-   learn more slowly and more steadily with it and end the budget ahead.
-   The all-forward matched vehicle learns hover later than the others. A
+   solve trains less stably with the larger envelope, and SAC learns
+   track later with it. SAC and TD3 learn intercept *sooner* with it, by
+   20–30 points of capture rate at 30–50 M, replicated — on a task they
+   never finish learning, and by 100 M the gap in the evaluated policies
+   covers zero. The
+   all-forward matched vehicle learns hover later than the others. A
    handful of hover runs never learn at 30 M and almost all do at 100 M.
 7. **Budget is not monotone.** Hover, E3, E4 and E2's low level converge
    or improve at 100 M; intercept is not converged at 30 M; track
@@ -874,9 +911,9 @@ E6 enters at 30 M only; its 100 M run is training.
    contrast in one replicate of a cell that its twin does not show (E8).
 
 The claim the data supports is not C1 as written. At TWR 4, on six task
-families, at two budgets and under two actuator mechanisms, learned
-policies gain nothing measurable in outcome from reverse-thrust
-authority; they use it, pay for it where they use it heavily, and show
+families, at two budgets, under two actuator mechanisms and for three
+algorithms wherever the task is learned, learned policies gain nothing
+measurable in outcome from reverse-thrust authority; they use it, pay for it where they use it heavily, and show
 its physical signature at a few tens of percent of a sub-outcome quantity
 (the upward overshoot) where the physics puts it. C3 is not supported;
 C5 holds in the null sense; C4 holds in both directions depending on the

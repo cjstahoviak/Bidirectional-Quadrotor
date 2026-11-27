@@ -568,9 +568,13 @@ faithfully first (to pass the Phase 0 gate), then consider refactoring.
   before a converged 100 M track row is claimed.
 - **Rotor failure.** A variant trained with failures is the only way E9's
   rotor-out case can speak to α.
-- **Off-policy intercept at a converged budget.** Whether SAC and TD3
-  gain from reverse authority once intercept is learned is what E6 at
-  100 M tests.
+- **Off-policy intercept at convergence.** SAC and TD3 learn intercept
+  sooner with reverse authority and never learn it fully (57–86% capture
+  at 100 M), so whether a converged off-policy policy differs by α is
+  untested. It needs a configuration under which they converge.
+- **The α = 0 action encoding.** Negative actions command nothing at
+  α = 0 (D7), and the off-policy actors chatter in that dead half-range.
+  An encoding without it would say whether it handicaps them.
 - **Uprightness reward term** (`w_up = 0.25` of a 1.5 max step reward): a
   soft version of the bias a tilt clause would impose. Policies fly at
   80–90° through it on intercept and invert on waypoints, so it is not
