@@ -144,3 +144,7 @@ src/bdquad/analysis/     IQM + stratified bootstrap CIs, figures
 tests/                   correctness suite; tests/reference/ is the vendored numpy port oracle
 scripts/                 phase gates, sweep runner, readouts, figures, renders
 ```
+
+## License
+
+[MIT](LICENSE). Use it for anything; keep the copyright notice.
