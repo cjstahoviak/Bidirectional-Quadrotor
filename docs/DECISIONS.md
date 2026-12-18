@@ -8,8 +8,9 @@ Every decision below is written so a reviewer's likely objection is visible
 next to the answer. Where a claim was measured rather than reasoned, the
 measurement is cited.
 
-**Status:** All six phases are implemented and tested, and the experiment
-experiments E1–E9 have been run at two budgets (`RESULTS.md`, `CONCLUSIONS.md`).
+**Status:** All six phases are implemented and tested, and experiments
+E1–E9 have been run at two budgets (`RESULTS.md`, `CONCLUSIONS.md`). The
+study is closed (D41); `REPORT.md` is the write-up.
 Decisions are numbered in the order they were taken; where a later one
 revises an earlier one, it says so.
 
@@ -1091,6 +1092,37 @@ every cost in reference units the hover return contrast is −1.0
 size: the all-forward vehicle's lead in time to capture is 0.19 s
 [0.14, 0.25], where the half-fixed run read 0.23 s and the original
 three-α run, with neither fix, 0.29 s.
+
+### D41. The study is closed without a paper
+
+**Decision (2026-12-18).** The work stops here. `docs/REPORT.md` is the
+final write-up, the README leads with the result, and no paper is
+planned.
+
+**Why.** What the data supports is a null with one small, clean physical
+effect below the outcome (`CONCLUSIONS.md`). On its own that is narrow: the
+tasks are ones nobody expects reverse thrust to help on, the vehicle cannot
+be separated from the learner without an optimal-control bound, and the
+regime where the physics says reverse thrust should decide an outcome — a
+downward demand faster than the ~0.4 s it takes to invert — was never
+reached. Two ways of making more of it were considered: writing up the
+artifacts this log records (D34, D38–D40) as a methods contribution, with
+the null as the case study, and running the one experiment that would test
+the flip-time explanation. Either would be a new piece of work, and fitting
+the existing results to either would be reaching for a result. Stopping is
+the honest reading of where the evidence is.
+
+**What is left for anyone who continues.** The open items in
+`CONCLUSIONS.md` and DESIGN §11 stand as written. The shortest route to a
+positive result is E5 with a larger capture radius and a classical
+controller that chooses thrust sign on purpose. The tilt-termination grid
+D34 describes was deleted with the cleanup; reproducing it needs the clause
+put back as an option and one E1 run.
+
+**Also in this change.** `scripts/report_figures.py` draws the two figures
+the README and the report lead with: one kick episode, chosen by rule
+(the most nearly vertical kick of 512 resets; the median of the ten seed
+pairs), and every headline contrast of the study on one axis.
 
 ---
 

@@ -4,7 +4,8 @@ What the project now believes because of the data. `DESIGN.md` is the
 plan, `DECISIONS.md` the reasoning along the way and `RESULTS.md` the
 measurements; this document is the reading that survives all three,
 written for someone who knows quadrotors and RL but has not followed the
-project. Every number below is taken from `RESULTS.md`.
+project. Every number below is taken from `RESULTS.md`. `REPORT.md` is
+the short version, with the figures.
 
 Nine experiments, numbered by kind. **E1–E5 change the task** and ask
 whether reverse thrust helps *there*: the standard tasks, a downward

@@ -1,7 +1,9 @@
 # Bidirectional Quadrotor RL — Design
 
-Status: **built and run** — all six phases gated, experiments E1–E9 run at
-two budgets (`RESULTS.md`, `CONCLUSIONS.md`) · Target: ICRA
+Status: **built, run and closed** — all six phases gated, experiments
+E1–E9 run at two budgets (`RESULTS.md`, `CONCLUSIONS.md`). The study was
+designed with an ICRA paper in mind; none is planned (D41), and
+`REPORT.md` is the write-up.
 
 ---
 

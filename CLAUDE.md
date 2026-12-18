@@ -1,18 +1,21 @@
 # Bidirectional Quadrotor — project guide
 
-RL study for an ICRA paper: **how much reverse-thrust authority (α ∈ [0,1])
-does a quadrotor need before returns saturate?** α=0 unidirectional, α=1
-fully bidirectional. End-to-end JAX: dynamics, env, and RL updates compile
-into one program; seeds and α levels train under `vmap`.
+RL study, **complete and closed (December 2026; no paper is planned,
+D41)**: **how much reverse-thrust authority (α ∈ [0,1]) does a quadrotor
+need before returns saturate?** α=0 unidirectional, α=1 fully
+bidirectional. End-to-end JAX: dynamics, env, and RL updates compile into
+one program; seeds and α levels train under `vmap`.
 
 ## Read these first
 
+- `docs/REPORT.md` — **the final report**, written for someone who has not
+  followed the project: findings, limits, what went wrong, why it stops.
 - `docs/CONCLUSIONS.md` — **where the science stands**: the reading of
   every experiment at both budgets, what the data supports, what remains
   open.
 - `docs/RESULTS.md` — what the grids measured, separated from what we
   read into it.
-- `docs/DECISIONS.md` — **the project's memory.** 40 numbered decisions with
+- `docs/DECISIONS.md` — **the project's memory.** 41 numbered decisions with
   rationale and measurements, including three failure modes found by running
   (suicide reward D24, exploration collapse D25, published-gains limit cycle
   D27), one wrong prediction corrected by measurement (D5) and one
@@ -70,6 +73,7 @@ python scripts/plot_sweep.py --sweep e1 --budget 30 --out results --baseline   #
 python scripts/render_sweep.py --sweep e1 --budget 30 --out results            # GIFs, best seed per cell
 python scripts/compare_sweeps.py results/e1_tasks_30m results/e1_tasks_100m    # paired cell-by-cell diff
 python scripts/reeval_sweep.py --sweep e1 --budget 30 --out results            # re-evaluate saved policies
+python scripts/report_figures.py     # docs/figures/report/: the README's kick GIF and contrasts chart (~2 min, CPU is fine)
 ```
 
 **An experiment is run at an explicit budget, and that pair is a run.**
@@ -130,7 +134,7 @@ src/bdquad/algos/        in-tree PPO / SAC / TD3 + replay buffer
 src/bdquad/experiments/  registry (tasks, variants), sweep driver, specs E1–E8 and budgets, E9 robustness
 src/bdquad/analysis/     IQM + stratified bootstrap, alpha-curve and diagnostic figures
 tests/reference/         vendored numpy env = port oracle (deletable post-validation)
-docs/figures/            per run: <run>.png headline + <run>/ diagnostic family; classical/; phase*.png
+docs/figures/            per run: <run>.png headline + <run>/ diagnostic family; classical/; report/; phase*.png
 results/<run>/           per run: cell .npz, policies, renders (gitignored) + summary/manifest/E9 JSON (committed)
 results/classical/       the classical controller's rows, one JSON per experiment (committed)
 references/              background papers (gitignored)
@@ -258,7 +262,7 @@ signature below the outcome. Per experiment:
 
 Phase-gate single runs at α=1 (`scripts/phase*.py`, each writes a figure
 in `docs/figures/`). These are one seed each and move from run to run on
-the GPU (next action 7); the grids are the numbers that matter:
+the GPU (open end 7 below); the grids are the numbers that matter:
 
 | | |
 |---|---|
@@ -269,20 +273,27 @@ the GPU (next action 7); the grids are the numbers that matter:
 | Classical baseline | flies at every α; 0.0% crashes at every α |
 | Phase 6 pipeline | validated on a reduced grid; α=0 learns every task |
 
-## Next actions (start here)
+## If this is picked up again
+
+The study is closed (D41): there is nothing owed. These are the open ends,
+for anyone who reopens it.
 
 ```sh
 python -m pytest -m "not slow"                                  # ~2 min, expect 214 passed
 python scripts/readout_series.py --sweep e4 --budget 100        # the cleanest effect in the study
 ```
 
-1. **Decide what the paper claims** (`docs/CONCLUSIONS.md`): the data
-   supports "no measurable gain at TWR 4 across six task families, at two
-   budgets, under two mechanisms and for three algorithms wherever the
-   task is learned, with the envelope used and paid for and its physical
-   signature measured below the outcome", not C1. C3 is not supported
-   (E7), C5 holds in the null sense (E8), C4 holds both ways and is about
-   learners and tasks (E2, E6).
+1. **What the data supports** (`docs/CONCLUSIONS.md`): "no measurable gain
+   at TWR 4 across six task families, at two budgets, under two mechanisms
+   and for three algorithms wherever the task is learned, with the
+   envelope used and paid for and its physical signature measured below
+   the outcome", not C1. C3 is not supported (E7), C5 holds in the null
+   sense (E8), C4 holds both ways and is about learners and tasks (E2,
+   E6). A paper was decided against: the null is narrow, and the two ways
+   of making more of it — a methods write-up of the artifacts (D34,
+   D38–D40), or an experiment that puts a downward demand faster than the
+   ~0.4 s inversion on a task's critical path — are new work, not a
+   reframing of this one.
 2. **Track's 100 M degradation** is a PPO-schedule finding (D38): the
    anneal is budget-relative. If a converged 100 M track row is wanted,
    anneal on a fixed step count or KL-adapt the rate — a protocol decision
